@@ -1,0 +1,230 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url = env("DATABASE_URL")
+}
+enum Role {
+  MASTER
+  AGENT
+  INTERN
+}
+enum Category {
+  BUILDING
+  RETAIL
+  LAND
+  HOUSE
+  FACTORY
+  WAREHOUSE
+}
+enum DealType {
+  SALE
+  JEONSE
+  MONTHLY
+  SHORT_TERM
+  YEARLY
+}
+enum PropertyStatus {
+  VACANT
+  NEGOTIATING
+  COMPLETED
+}
+enum CustomerType {
+  LANDLORD
+  TENANT
+  SELLER
+  BUYER
+}
+enum ContractStage {
+  PRELIMINARY
+  SIGNED
+  INTERIM
+  COMPLETED
+}
+enum ScheduleType {
+  MEETING
+  CONTRACT
+  BALANCE
+  EXPIRY
+}
+model Office {
+  id String @id @default(uuid()) @db.Uuid
+  name String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  users User[]
+  properties Property[]
+  customers Customer[]
+  contracts Contract[]
+  schedules Schedule[]
+  tasks Task[]
+  revenues Revenue[]
+}
+model User {
+  id String @id @default(uuid()) @db.Uuid
+  officeId String @db.Uuid
+  office Office @relation(fields: [officeId], references: [id])
+  email String @unique
+  name String
+  passwordHash String
+  role Role @default(AGENT)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  properties Property[]
+  customers Customer[]
+  schedules Schedule[]
+  tasks Task[]
+  @@unique([officeId, id])
+}
+model Property {
+  id String @id @default(uuid()) @db.Uuid
+  officeId String @db.Uuid
+  office Office @relation(fields: [officeId], references: [id])
+  assigneeId String @db.Uuid
+  assignee User @relation(fields: [officeId, assigneeId], references: [officeId, id])
+  title String @db.VarChar(160)
+  category Category
+  dealType DealType
+  status PropertyStatus @default(VACANT)
+  address String
+  region String
+  latitude Decimal? @db.Decimal(9,6)
+  longitude Decimal? @db.Decimal(9,6)
+  area Decimal @db.Decimal(12,2)
+  contractArea Decimal? @db.Decimal(12,2)
+  managementFee Decimal @default(0) @db.Decimal(18,0)
+  direction String @default("")
+  landlordName String @default("")
+  landlordPhone String @default("")
+  tenantName String @default("")
+  tenantPhone String @default("")
+  listedByTenant Boolean @default(false)
+  expiryDate String?
+  buildingKey String @default("")
+  detailAddress String @default("")
+  commonPassword String @default("")
+  unitPassword String @default("")
+  insuranceLimit Decimal? @db.Decimal(18,0)
+  advertisingChannels String[] @default([])
+  floor Int?
+  totalFloors Int?
+  price Decimal @default(0) @db.Decimal(18,0)
+  deposit Decimal @default(0) @db.Decimal(18,0)
+  monthlyRent Decimal @default(0) @db.Decimal(18,0)
+  description String @default("")
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  contracts Contract[]
+  @@unique([officeId, id])
+  @@index([officeId, status, latitude, longitude])
+  @@index([officeId, region])
+  @@index([officeId, buildingKey])
+  @@index([officeId, createdAt])
+}
+model Customer {
+  id String @id @default(uuid()) @db.Uuid
+  officeId String @db.Uuid
+  office Office @relation(fields: [officeId], references: [id])
+  assigneeId String @db.Uuid
+  assignee User @relation(fields: [officeId, assigneeId], references: [officeId, id])
+  name String
+  phone String
+  type CustomerType
+  regions String[]
+  categories Category[]
+  dealType DealType?
+  budgetMin Decimal? @db.Decimal(18,0)
+  budgetMax Decimal? @db.Decimal(18,0)
+  depositMax Decimal? @db.Decimal(18,0)
+  rentMax Decimal? @db.Decimal(18,0)
+  areaMin Decimal? @db.Decimal(12,2)
+  areaMax Decimal? @db.Decimal(12,2)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  notes Consultation[]
+  contracts Contract[]
+  @@unique([officeId, id])
+  @@index([officeId, createdAt])
+}
+model Consultation {
+  id String @id @default(uuid()) @db.Uuid
+  customerId String @db.Uuid
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  content String
+  authorName String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+model Contract {
+  id String @id @default(uuid()) @db.Uuid
+  officeId String @db.Uuid
+  office Office @relation(fields: [officeId], references: [id])
+  propertyId String @db.Uuid
+  property Property @relation(fields: [officeId, propertyId], references: [officeId, id])
+  customerId String @db.Uuid
+  customer Customer @relation(fields: [officeId, customerId], references: [officeId, id])
+  stage ContractStage @default(PRELIMINARY)
+  amount Decimal @db.Decimal(18,0)
+  commission Decimal @db.Decimal(18,0)
+  coBrokerage Boolean @default(false)
+  insuranceLimit Decimal? @db.Decimal(18,0)
+  signedAt DateTime? @db.Timestamptz(3)
+  balanceAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  histories ContractHistory[]
+  documents Document[]
+  revenues Revenue[]
+  @@unique([officeId, id])
+  @@index([officeId, stage])
+}
+model ContractHistory {
+  id String @id @default(uuid()) @db.Uuid
+  contractId String @db.Uuid
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  fromStage ContractStage?
+  toStage ContractStage
+  actorName String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+model Document {
+  id String @id @default(uuid()) @db.Uuid
+  contractId String @db.Uuid
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  originalName String
+  storageKey String @unique
+  size Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+model Schedule {
+  id String @id @default(uuid()) @db.Uuid
+  officeId String @db.Uuid
+  office Office @relation(fields: [officeId], references: [id])
+  assigneeId String @db.Uuid
+  assignee User @relation(fields: [officeId, assigneeId], references: [officeId, id])
+  title String
+  type ScheduleType
+  startsAt DateTime @db.Timestamptz(3)
+  endsAt DateTime @db.Timestamptz(3)
+  reminderMinutes Int @default(30)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([officeId, startsAt])
+}
+model Task {
+  id String @id @default(uuid()) @db.Uuid
+  officeId String @db.Uuid
+  office Office @relation(fields: [officeId], references: [id])
+  assigneeId String @db.Uuid
+  assignee User @relation(fields: [officeId, assigneeId], references: [officeId, id])
+  title String
+  done Boolean @default(false)
+  dueAt DateTime @db.Timestamptz(3)
+  @@index([officeId, dueAt])
+}
+model Revenue {
+  id String @id @default(uuid()) @db.Uuid
+  officeId String @db.Uuid
+  office Office @relation(fields: [officeId], references: [id])
+  contractId String @unique @db.Uuid
+  contract Contract @relation(fields: [officeId, contractId], references: [officeId, id])
+  amount Decimal @db.Decimal(18,0)
+  receivedAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([officeId, receivedAt])
+}

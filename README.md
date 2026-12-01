@@ -1,0 +1,100 @@
+# Roomkeeper · 부동산 중개업무 관리
+
+Next.js App Router + Tailwind CSS + TypeScript + shadcn/ui 스타일의 Radix 컴포넌트, NestJS + Prisma, PostgreSQL로 구성된 Railway 배포용 모노레포입니다. 프런트엔드에는 DB 없이 체험할 수 있는 **브라우저 저장형 데모 모드**가 포함됩니다. 실제 업무 데이터는 로그인 후 서버 모드에서 관리합니다.
+
+## 빠른 시작
+
+Node.js 22 LTS, npm 10 이상을 권장합니다. PostgreSQL 17을 직접 준비하거나 Docker Compose를 사용하세요.
+
+```bash
+npm ci
+cp apps/api/.env.example apps/api/.env
+cp apps/web/.env.example apps/web/.env.local
+# apps/api/.env의 JWT_SECRET 및 SEED_PASSWORD를 각자 생성한 값으로 수정
+# 예: openssl rand -hex 32
+# Docker가 있다면:
+docker compose up -d
+npm run db:generate
+# 아래 명령은 apps/api/.env의 DATABASE_URL을 사용합니다.
+npm run db:migrate
+npm run db:seed
+npm run dev
+```
+
+http://localhost:3000 에서 바로 데모 화면을 볼 수 있습니다. `내 사무실 연결하기`에서 `demo@roomkeeper.local` / 설정한 `SEED_PASSWORD`로 로그인하거나, 새 사무실을 만드세요. API는 http://localhost:4000 입니다.
+
+NestJS 개발 실행은 `.env` 로딩을 위해 Node의 `--env-file` 기능을 사용합니다. PostgreSQL 없이 프런트엔드만 실행하려면 `npm run dev -w @room/web`을 사용하세요.
+
+```bash
+npm run typecheck
+npm test
+npm run build
+```
+
+## 구조
+
+```text
+apps/
+  web/
+    app/[[...section]]/page.tsx     # 10개 메뉴의 App Router 진입점
+    app/api/[...path]/route.ts     # 같은 출처 API 프록시, HttpOnly 쿠키 전달
+    components/sidebar.tsx        # 반응형 좌측 내비게이션
+    components/workspace.tsx      # 대시보드 및 업무 화면
+    components/property-map.tsx   # Kakao 지도, 클러스터, bounds 검색
+    components/calendar.tsx       # FullCalendar
+    components/ui/                # shadcn 방식 Button, Dialog
+    lib/                          # 타입, 데모 데이터, 유틸리티
+    Dockerfile / railway.json
+  api/
+    src/main.ts                   # Nest 모듈·인증·API·권한·트랜잭션
+    src/dto.ts                    # 입력 허용 목록 및 검증
+    src/matching.ts               # 조건별 점수 계산
+    prisma/schema.prisma          # 모델과 관계의 원본
+    prisma/migrations/            # DDL 및 DB 제약
+    prisma/seed.ts                # 개발 데이터
+    Dockerfile / railway.json
+docs/
+  architecture.md                 # ERD, 테넌트 경계 및 설계
+  api.md                         # API 요청/응답과 권한
+  openapi.yaml                   # 핵심 API OpenAPI 3.0
+  schema.sql                     # 배포 마이그레이션과 동일한 PostgreSQL DDL
+  railway.md                     # 서비스별 배포 및 환경변수
+compose.yaml                     # 로컬 PostgreSQL
+```
+
+## 구현 범위
+
+- 대시보드: 한국 시간 기준 오늘 할 일·일정, 신규 매물 5건, 계약 상태, 매출 추이
+- 매물: 등록, 상세, 상태 변경, 검색, 목록/카드 뷰, 현재 조회 목록 CSV 다운로드
+- 지도: Kakao SDK 클러스터링, 지도 이동 시 bounds 검색(250ms debounce), 최대 500건·잘림 표시
+- 고객: 등록, 상세, 조건, 상담 메모, 담당 배정
+- 자동매칭: 공실 + 거래 유형 선필터, 지역·유형·예산·면적 점수 및 조건별 근거
+- 일정: FullCalendar, 등록·삭제, 알림 시간 저장, 상단 알림 패널
+- 계약: 가계약→본계약→중도금→잔금 완료, 변경 이력, PDF 업로드/권한 다운로드
+- 업무도구: 실투자금 기준 임대 수익률, 직접 입력 요율 기반 중개보수 계산
+- 매출: 한국 시간 기준 월별/연간 누적 중개보수 Recharts
+- 사무실: 직원 생성, 마스터/중개사/인턴 권한, 매물·고객 담당 배정
+
+## 운영 범위와 후속 작업
+
+현재 구현은 초기 운영 검토용 MVP입니다. 일정 알림은 앱이 열린 상태에서 패널을 통해 확인하는 방식이며 이메일/SMS·백그라운드 발송 워커는 포함되지 않습니다. 수수료 계산은 법정 요율표가 아닌 직접 입력 요율을 사용합니다. 데모와 서버 모드 데이터는 별개이며 자동 이전되지 않습니다.
+
+고객·계약 목록은 최대 200건, 일정은 최대 1,000건을 반환합니다. 대규모 운영에는 해당 목록의 커서 페이지네이션, 서버 집계 대시보드 연결 확대, 매칭 SQL 선필터/인덱스 최적화가 필요합니다. 대시보드는 서버 집계 API를 사용하며 매물 목록은 서버 페이지네이션(50건)과 유형·상태 검색을 지원합니다.
+
+운영 확장 시 비밀번호 재설정·이메일 검증, MFA, 감사 로그 범위 확대, 악성 PDF 검사, 비공개 오브젝트 스토리지, PostgreSQL 백업 복구 훈련을 추가하세요. 업로드는 현재 Railway Volume 단일 인스턴스 방식입니다. 실제 Railway 계정 배포는 수행하지 않았습니다.
+
+상세 설계는 [ERD](docs/architecture.md), [API](docs/api.md), [Railway 가이드](docs/railway.md)를 참고하세요.
+
+실제 수행한 검사와 검증하지 못한 환경은 [검증 기록](docs/validation.md)에 정리했습니다.
+
+## 2026-12 업무 흐름 확장
+
+- 거래 유형은 매매 → 전세 → 월세 → 단기 → 연(년)세 순서입니다. 연세는 `monthlyRent` 필드에 **연간** 임대료를 저장하며 화면에서도 연간 금액으로 표시합니다. 기존 `LEASE` 데이터와 고객 조건은 마이그레이션에서 `MONTHLY`로 보존합니다.
+- 매물 등록·수정에서 관리비, 전용·계약면적, 방향, 임대인·임차인 연락처, 중도 퇴실과 만기 날짜, 출입 비밀번호, 전세 보증보험 한도, 광고 중인 매체를 저장합니다. 중도 퇴실을 체크하면 만기 날짜가 필수입니다.
+- [Kakao 우편번호 서비스](https://postcode.map.kakao.com/guide)로 주소를 검색하며 지역은 자동 입력합니다. 주소 검색 자체는 키 없이 동작합니다. 동·호수는 별도 상세주소에 입력합니다. 시 단위 검색에 하위 동이 함께 검색되며 결과는 상위 지역으로 묶입니다.
+- 같은 사무실·건물의 공동현관 비밀번호는 등록·수정 시 트랜잭션으로 함께 변경됩니다. 다른 사무실에는 공유하지 않습니다.
+- 매물 상세의 `평수로 보기`로 두 면적을 변환합니다. `브리핑 자료 · PDF`를 열고 인쇄 메뉴에서 PDF로 저장할 수 있습니다. 외부 전달용 자료에는 임대인·임차인 연락처와 출입 비밀번호를 포함하지 않습니다.
+- 계약 생성 및 진행 화면에 공동중개 여부를 기록합니다. 전세 계약의 보증보험 한도는 매물에서 기본값을 가져옵니다.
+- 직원 관리와 매출은 대표(`MASTER`) 전용입니다. 사무실 로그인 후 대표 비밀번호를 추가로 확인하며 인증은 15분간 유지됩니다. 서버는 별도 HttpOnly 쿠키를 검증합니다. 데모의 `대표 추가 인증 체험`은 화면 체험 기능입니다.
+
+기존 설치에서는 `npm run db:migrate`와 재빌드가 필요합니다. 지도에 신규 매물을 자동 배치하려면 API 서비스의 `KAKAO_REST_API_KEY`와 기존 웹 서비스의 `NEXT_PUBLIC_KAKAO_MAP_KEY`를 설정하세요. 좌표는 입력 화면에서 제거했으며, [Kakao 주소 좌표 변환 API](https://developers.kakao.com/docs/ko/local/dev-guide#address-coord)로 내부에서 조회합니다. 키가 없거나 조회가 실패하면 매물은 정상 저장되고 지도 마커는 생략됩니다. 광고 매체 체크는 광고 현황을 기록하며 해당 사이트에 광고를 자동 게시하지 않습니다.

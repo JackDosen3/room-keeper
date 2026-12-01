@@ -1,0 +1,154 @@
+openapi: 3.0.3
+info:
+  title: Roomkeeper Core API
+  version: 1.0.0
+  description: 핵심 API 명세. 전체 엔드포인트는 api.md 참고. Decimal 응답은 문자열.
+servers:
+  - url: /api
+security:
+  - sessionCookie: []
+paths:
+  /properties:
+    post:
+      summary: 매물 등록 (MASTER, AGENT)
+      operationId: createProperty
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PropertyInput'
+      responses:
+        '201':
+          description: 등록된 매물
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Property'
+        '400': { description: 잘못된 입력 }
+        '401': { description: 인증 필요 }
+        '403': { description: 권한 부족 }
+  /properties/map:
+    get:
+      summary: 지도 영역 검색 (최대 500건, 경계 포함)
+      operationId: searchPropertiesInBounds
+      parameters:
+        - { name: sw_lat, in: query, required: true, schema: { type: number, minimum: -90, maximum: 90 } }
+        - { name: sw_lng, in: query, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
+        - { name: ne_lat, in: query, required: true, schema: { type: number, minimum: -90, maximum: 90 } }
+        - { name: ne_lng, in: query, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
+        - { name: category, in: query, schema: { $ref: '#/components/schemas/Category' } }
+      responses:
+        '200':
+          description: 해당 사무실 매물 및 잘림 여부
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, truncated]
+                properties:
+                  items: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/Property' } }
+                  total: { type: integer }
+                  truncated: { type: boolean }
+        '400': { description: 좌표 누락, 범위 또는 순서 오류 }
+        '401': { description: 인증 필요 }
+  /matching/customer/{id}:
+    get:
+      summary: 고객별 공실 추천 (최대 50건)
+      operationId: matchCustomer
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 매칭률 내림차순
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  customerId: { type: string, format: uuid }
+                  total: { type: integer }
+                  items:
+                    type: array
+                    maxItems: 50
+                    items:
+                      type: object
+                      properties:
+                        property: { $ref: '#/components/schemas/Property' }
+                        score: { type: integer, minimum: 0, maximum: 100 }
+                        hasCriteria: { type: boolean }
+                        reasons:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              label: { type: string }
+                              weight: { type: integer }
+                              pass: { type: boolean }
+        '400': { description: UUID 형식 오류 또는 임대인/매도인 고객 }
+        '401': { description: 인증 필요 }
+        '404': { description: 해당 사무실 고객 없음 }
+components:
+  securitySchemes:
+    sessionCookie: { type: apiKey, in: cookie, name: rk_session }
+  schemas:
+    Category: { type: string, enum: [BUILDING, RETAIL, LAND, HOUSE, FACTORY, WAREHOUSE] }
+    PropertyInput:
+      type: object
+      additionalProperties: false
+      required: [title, category, dealType, address, region, area]
+      properties:
+        title: { type: string, minLength: 2, maxLength: 160 }
+        category: { $ref: '#/components/schemas/Category' }
+        dealType: { type: string, enum: [SALE, JEONSE, MONTHLY, SHORT_TERM, YEARLY] }
+        address: { type: string, minLength: 2, maxLength: 300 }
+        region: { type: string, minLength: 1, maxLength: 100 }
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+        area: { type: number, minimum: 0.01, maximum: 9999999999 }
+        floor: { type: integer, minimum: -20, maximum: 200 }
+        totalFloors: { type: integer, minimum: 1, maximum: 200 }
+        price: { type: number, minimum: 0, maximum: 9007199254740991 }
+        deposit: { type: number, minimum: 0, maximum: 9007199254740991 }
+        monthlyRent: { type: number, minimum: 0, maximum: 9007199254740991 }
+        contractArea: { type: number, minimum: 0.01 }
+        managementFee: { type: integer, minimum: 0 }
+        direction: { type: string, enum: ['', SOUTH, NORTH, EAST, WEST, SOUTHEAST, SOUTHWEST, NORTHEAST, NORTHWEST] }
+        landlordName: { type: string, maxLength: 100 }
+        landlordPhone: { type: string, maxLength: 30 }
+        tenantName: { type: string, maxLength: 100 }
+        tenantPhone: { type: string, maxLength: 30 }
+        listedByTenant: { type: boolean }
+        expiryDate: { type: string, format: date }
+        buildingKey: { type: string, maxLength: 100 }
+        detailAddress: { type: string, maxLength: 200 }
+        commonPassword: { type: string, maxLength: 100 }
+        unitPassword: { type: string, maxLength: 100 }
+        insuranceLimit: { type: integer, minimum: 0 }
+        advertisingChannels: { type: array, items: { type: string, enum: [NAVER, ZIGBANG, DABANG, OTHER] } }
+        description: { type: string, maxLength: 10000 }
+        assigneeId: { type: string, format: uuid }
+    Property:
+      type: object
+      required: [id, officeId, assigneeId, title, category, dealType, status, address, region, latitude, longitude, area, price, deposit, monthlyRent, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        officeId: { type: string, format: uuid }
+        assigneeId: { type: string, format: uuid }
+        title: { type: string }
+        category: { $ref: '#/components/schemas/Category' }
+        dealType: { type: string, enum: [SALE, JEONSE, MONTHLY, SHORT_TERM, YEARLY] }
+        status: { type: string, enum: [VACANT, NEGOTIATING, COMPLETED] }
+        address: { type: string }
+        region: { type: string }
+        latitude: { type: string, nullable: true, example: '37.500700' }
+        longitude: { type: string, nullable: true, example: '127.036500' }
+        area: { type: string, example: '132.00' }
+        floor: { type: integer, nullable: true }
+        totalFloors: { type: integer, nullable: true }
+        price: { type: string, example: '0' }
+        deposit: { type: string, example: '100000000' }
+        monthlyRent: { type: string, example: '4500000' }
+        description: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
