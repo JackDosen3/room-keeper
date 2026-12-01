@@ -48,6 +48,7 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent } from "./ui/dialog";
 import { PropertyFields } from "./property-fields";
 import { PropertyMap } from "./property-map";
+import { PropertyPhoto } from "./property-photo";
 import { initialDemo, uid, type DemoState } from "@/lib/demo";
 import {
   type Property,
@@ -750,9 +751,10 @@ export function Workspace({ section }: { section: string }) {
             >
               <td>
                 <div className="flex items-center gap-3">
-                  <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-400 sm:flex">
-                    <Building2 size={20} strokeWidth={1.5} />
-                  </span>
+                  <PropertyPhoto
+                    category={p.category}
+                    className="h-16 w-20 rounded-lg sm:h-[72px] sm:w-24"
+                  />
                   <div>
                     <button
                       className="font-semibold text-slate-700 hover:text-primary"
@@ -1173,6 +1175,32 @@ export function Workspace({ section }: { section: string }) {
                   ),
                 )}
               </div>
+              <div className="mb-6 grid grid-cols-2 gap-4 xl:grid-cols-4">
+                {["BUILDING", "RETAIL", "LAND", "HOUSE"].map((type) => (
+                  <Link
+                    key={type}
+                    href="/properties"
+                    onClick={() => {
+                      setCategory(type);
+                      setPage(1);
+                    }}
+                    className="card group relative isolate overflow-hidden p-5"
+                  >
+                    <PropertyPhoto
+                      category={type}
+                      className="absolute inset-0 -z-20 h-full w-full transition-transform group-hover:scale-105"
+                      sizes="(max-width: 1279px) 50vw, 25vw"
+                    />
+                    <div className="absolute inset-0 -z-10 bg-gradient-to-r from-white via-white/90 to-white/10" />
+                    <div className="text-sm font-semibold text-slate-700">{categories[type]}</div>
+                    <div className="mt-6 text-3xl font-bold text-slate-900">
+                      {data.properties.filter((p) => p.category === type).length}
+                      <span className="ml-1 text-sm font-medium">건</span>
+                    </div>
+                    <div className="mt-2 text-xs text-slate-500">{!demo ? "불러온 매물 기준 · " : ""}임시 참고 사진</div>
+                  </Link>
+                ))}
+              </div>
               <div className="mb-6 grid gap-6 xl:grid-cols-[1.55fr_1fr]">
                 <section className="card">
                   <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
@@ -1565,24 +1593,29 @@ export function Workspace({ section }: { section: string }) {
                             <button
                               key={p.id}
                               onClick={() => setSelectedProperty(p)}
-                              className="rounded-xl border border-slate-200 p-5 text-left hover:border-primary"
+                              className="overflow-hidden rounded-xl border border-slate-200 text-left hover:border-primary"
                             >
-                              <div className="mb-6 flex items-center justify-between">
-                                <span className="rounded-lg bg-slate-100 p-3 text-slate-400">
-                                  <Building2 size={24} />
-                                </span>
-                                <Badge value={p.status} />
+                              <div className="relative">
+                                <PropertyPhoto
+                                  category={p.category}
+                                  className="aspect-[16/10] w-full"
+                                  sizes="(max-width: 767px) 100vw, (max-width: 1279px) 50vw, 33vw"
+                                />
+                                <div className="absolute right-3 top-3"><Badge value={p.status} /></div>
+                                <span className="absolute bottom-3 left-3 rounded bg-slate-950/60 px-2 py-1 text-xs text-white">임시 참고 사진</span>
                               </div>
-                              <div className="font-bold">{p.title}</div>
-                              <div className="mt-2 text-xs text-slate-400">
-                                {p.address}
-                              </div>
-                              <div className="mt-5 text-lg font-bold text-primary">
-                                {price(p)}
-                              </div>
-                              <div className="mt-2 text-xs text-slate-500">
-                                {categories[p.category]} · {p.area} m² ·{" "}
-                                {p.floor}층
+                              <div className="p-5">
+                                <div className="font-bold">{p.title}</div>
+                                <div className="mt-2 text-xs text-slate-400">
+                                  {p.address}
+                                </div>
+                                <div className="mt-5 text-lg font-bold text-primary">
+                                  {price(p)}
+                                </div>
+                                <div className="mt-2 text-xs text-slate-500">
+                                  {categories[p.category]} · {p.area} m² ·{" "}
+                                  {p.floor}층
+                                </div>
                               </div>
                             </button>
                           ))}
@@ -2606,6 +2639,14 @@ export function Workspace({ section }: { section: string }) {
         <DialogContent title={selectedProperty?.title || "매물 상세"}>
           {selectedProperty && (
             <>
+              <div className="relative mb-5">
+                <PropertyPhoto
+                  category={selectedProperty.category}
+                  className="aspect-[16/10] w-full rounded-xl"
+                  sizes="(max-width: 575px) 100vw, 520px"
+                />
+                <span className="absolute bottom-3 left-3 rounded bg-slate-950/60 px-2 py-1 text-xs text-white">임시 참고 사진 · 실제 매물과 다를 수 있습니다</span>
+              </div>
               <div className="flex items-center justify-between">
                 <span className="text-sm text-slate-500">
                   {categories[selectedProperty.category]} ·{" "}
