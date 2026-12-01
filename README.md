@@ -44,7 +44,7 @@ apps/
     components/calendar.tsx       # FullCalendar
     components/ui/                # shadcn 방식 Button, Dialog
     lib/                          # 타입, 데모 데이터, 유틸리티
-    Dockerfile / railway.json
+    Dockerfile / railway.json     # JSON은 기존 Railway 서비스용
   api/
     src/main.ts                   # Nest 모듈·인증·API·권한·트랜잭션
     src/dto.ts                    # 입력 허용 목록 및 검증
@@ -52,7 +52,7 @@ apps/
     prisma/schema.prisma          # 모델과 관계의 원본
     prisma/migrations/            # DDL 및 DB 제약
     prisma/seed.ts                # 개발 데이터
-    Dockerfile / railway.json
+    Dockerfile / railway.json     # JSON은 기존 Railway 서비스용
 docs/
   architecture.md                 # ERD, 테넌트 경계 및 설계
   api.md                         # API 요청/응답과 권한
@@ -60,6 +60,7 @@ docs/
   schema.sql                     # 배포 마이그레이션과 동일한 PostgreSQL DDL
   railway.md                     # 서비스별 배포 및 환경변수
 compose.yaml                     # 로컬 PostgreSQL
+.railway/railway.ts               # 신규 Railway 프로젝트 인프라 설정
 ```
 
 ## 구현 범위

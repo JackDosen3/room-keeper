@@ -1,6 +1,38 @@
 # Railway 배포
 
+## 새 프로젝트 연결
+
+신규 연결은 [`.railway/railway.ts`](../.railway/railway.ts)를 사용합니다. API·web Docker 빌드, PostgreSQL, 1GB 업로드 Volume, 배포 전 마이그레이션과 healthcheck를 정의했습니다. GitHub 저장소는 `JackDosen3/room-keeper`, 배포 브랜치는 `main`입니다.
+
+1. Railway에서 빈 프로젝트를 만들고 GitHub 저장소 접근을 허용합니다.
+2. 환경의 Shared Variables에 아래 값을 등록합니다. 지도 기능을 사용하지 않으면 두 Kakao 키는 빈 문자열로 등록합니다.
+
+   | 변수 | 값 |
+   | --- | --- |
+   | `JWT_SECRET` | `openssl rand -hex 32`로 생성한 값 |
+   | `KAKAO_REST_API_KEY` | 주소 좌표 변환용 REST API 키 또는 빈 문자열 |
+   | `NEXT_PUBLIC_KAKAO_MAP_KEY` | Kakao JavaScript 앱 키 또는 빈 문자열 |
+
+3. 최신 Railway CLI를 설치하고 저장소 루트에서 실행합니다.
+
+   ```bash
+   npm ci
+   railway login
+   railway link
+   railway config plan
+   railway config apply
+   ```
+
+4. `web`의 Networking에서 공개 도메인을 생성하고 대상 포트를 `3000`으로 설정합니다. `api`의 `WEB_ORIGIN`은 해당 도메인을 참조합니다. API와 web을 재배포하고 Kakao SDK 허용 도메인을 등록합니다.
+5. 아래 Volume 권한과 연결 확인 절차를 수행합니다.
+
+IaC 파일 변경은 `railway config plan` / `railway config apply`로 반영합니다. 저장소 push만으로 인프라 설정이 적용되지는 않습니다. 실제 서비스 코드는 GitHub 연결 후 배포됩니다. 비밀값은 설정 파일에 기록하지 않습니다.
+
+[Railway 공식 문서](https://docs.railway.com/infrastructure-as-code)에 따르면 신규 서비스는 기존 `railway.json` 방식 대신 IaC를 사용합니다. 이미 운영 중인 프로젝트라면 먼저 `railway config pull`로 현재 리소스를 가져와 병합하고, 기존 Config File Path는 `railway config migrate cutover`로 전환한 뒤 plan을 확인하세요. 기존 서비스용 JSON은 전환 전 배포가 깨지지 않도록 유지했습니다.
+
 ## 서비스 구성
+
+아래 Config File Path 절차는 기존 `railway.json` 서비스를 유지할 때 사용하는 참고입니다. 신규 연결은 위 절차를 따르세요.
 
 동일 Git 저장소에서 `Postgres`, `api`, `web` 세 서비스를 구성합니다. 이 프로젝트는 Railway 전용이며 Sites 호스팅은 사용하지 않습니다. 두 앱 서비스 모두 **Root Directory는 저장소 루트**로 두세요. npm workspaces 및 루트 lockfile이 빌드에 필요합니다.
 
