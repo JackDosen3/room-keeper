@@ -81,7 +81,7 @@ docker build -f apps/web/Dockerfile -t roomkeeper-web .
 
 `api` 배포 전 명령은 `npm run db:migrate -w @room/api`입니다. 이 명령은 커밋된 마이그레이션만 적용하며 운영에서 `db push`, `migrate reset`, seed를 실행하지 않습니다. 실패 시 새 배포는 중단됩니다. 빈 DB에 배포한 뒤 UI에서 첫 사무실을 만드세요.
 
-API의 `/api/health`는 PostgreSQL `SELECT 1`도 확인하고, web의 `/`는 UI 기동을 확인합니다. web healthcheck가 API의 정상 상태까지 보장하지는 않습니다. Railway healthcheck는 새 배포 기동 확인용이므로 별도 uptime 모니터링을 연결할 수 있습니다.
+API의 `/api/health`는 PostgreSQL 연결과 이번 두 마이그레이션의 완료 기록도 확인하고, web의 `/`는 UI 기동을 확인합니다. API가 `{status:"ok",migrations:"applied"}`를 반환해야 정상입니다. web healthcheck가 API의 정상 상태까지 보장하지는 않습니다. Railway healthcheck는 새 배포 기동 확인용이므로 별도 uptime 모니터링을 연결할 수 있습니다.
 
 ## Volume 주의사항
 
