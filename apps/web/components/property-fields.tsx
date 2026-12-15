@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { Button } from "./ui/button";
+import { MoneyInput } from "./money-input";
 import { Trash2 } from "lucide-react";
 import {
   advertisingChannels,
@@ -181,26 +182,35 @@ export function PropertyFields({
     required = false,
     min?: string,
   ) => (
-    <label className="field">
+    <label key={name} className="field">
       {label}
-      <input
-        className="input"
-        name={name}
-        type={type}
-        required={required}
-        min={min}
-        max={["roomCount", "bathroomCount", "parkingSpaces"].includes(name) ? 100000 : undefined}
-        step={
-          type === "number"
-            ? ["area", "contractArea"].includes(name)
-              ? "0.01"
-              : "1"
-            : undefined
-        }
-        defaultValue={
-          initial?.[name] == null ? undefined : String(initial[name])
-        }
-      />
+      {["price", "deposit", "monthlyRent", "managementFee", "premium", "insuranceLimit"].includes(name) ? (
+        <MoneyInput
+          key={name}
+          name={name}
+          required={required}
+          defaultValue={initial?.[name] == null ? undefined : String(initial[name])}
+        />
+      ) : (
+        <input
+          className="input"
+          name={name}
+          type={type}
+          required={required}
+          min={min}
+          max={["roomCount", "bathroomCount", "parkingSpaces"].includes(name) ? 100000 : undefined}
+          step={
+            type === "number"
+              ? ["area", "contractArea"].includes(name)
+                ? "0.01"
+                : "1"
+              : undefined
+          }
+          defaultValue={
+            initial?.[name] == null ? undefined : String(initial[name])
+          }
+        />
+      )}
     </label>
   );
   return (
