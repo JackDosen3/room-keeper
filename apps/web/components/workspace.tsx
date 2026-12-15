@@ -31,6 +31,7 @@ import {
   Loader2,
   FileText,
   Trash2,
+  Star,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -48,8 +49,11 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent } from "./ui/dialog";
 import { PropertyFields } from "./property-fields";
 import { PropertyMap } from "./property-map";
-import { PropertyPhoto } from "./property-photo";
+import { PropertyPhoto, PropertyGallery } from "./property-photo";
+import { PersonalWorkspace } from "./personal-workspace";
+import { ActivityFeed, demoChanges, type Activity } from "./activity-feed";
 import { initialDemo, uid, type DemoState } from "@/lib/demo";
+import { readDemo, writeDemo } from "@/lib/demo-storage";
 import {
   type Property,
   type Customer,
@@ -60,6 +64,7 @@ import {
   dealTypes,
   directions,
   advertisingChannels,
+  bathroomTypes,
   parentRegion,
   statuses,
   customerTypes,
@@ -148,6 +153,7 @@ function Field({
   options,
   min,
   step,
+  disabled = false,
 }: {
   name: string;
   label: string;
@@ -157,6 +163,7 @@ function Field({
   options?: Record<string, string>;
   min?: string;
   step?: string;
+  disabled?: boolean;
 }) {
   return (
     <label className="field">
@@ -165,6 +172,7 @@ function Field({
         <select
           className="input"
           aria-label={label}
+          disabled={disabled}
           name={name}
           defaultValue={defaultValue}
           required={required}
@@ -181,6 +189,7 @@ function Field({
           className="input"
           name={name}
           type={type}
+          disabled={disabled}
           min={min}
           step={step}
           required={required}
@@ -226,6 +235,8 @@ const descriptions: Record<string, string> = {
   tools: "복잡한 계산은 간단하게, 의사결정은 정확하게.",
   revenue: "중개 성과와 매출의 흐름을 한눈에 확인하세요.",
   office: "함께 일하는 동료와 사무실의 업무를 관리하세요.",
+  personal: "내 일정과 담당 계약을 확인하고 월별 정산서를 내려받으세요.",
+  activity: "누가 어떤 내용을 수정했는지 변경 전후를 확인하세요.",
 };
 export function Workspace({ section }: { section: string }) {
   const [data, setData] = useState<DemoState | null>(null);
@@ -239,6 +250,11 @@ export function Workspace({ section }: { section: string }) {
   const [contractPropertyId, setContractPropertyId] = useState("");
   const [editingProperty, setEditingProperty] = useState<Property | null>(null);
   const [dealFilter, setDealFilter] = useState("");
+  const [favoriteOnly, setFavoriteOnly] = useState(false);
+  const [coBrokerageOnly, setCoBrokerageOnly] = useState(false);
+  const [activities, setActivities] = useState<Activity[]>([]);
+  const [activityRevision, setActivityRevision] = useState(0);
+  const [editingSchedule, setEditingSchedule] = useState<Schedule | null>(null);
   const [modal, setModal] = useState<Modal>(null);
   const [mobile, setMobile] = useState(false);
   const [search, setSearch] = useState("");
@@ -290,15 +306,16 @@ export function Workspace({ section }: { section: string }) {
     const timer = setTimeout(
       () => {
         setRepresentativeVerified(false);
-        if (!demo) setData((d) => (d ? { ...d, users: [], revenues: [] } : d));
+        if (!demo) setData((d) => (d ? { ...d, revenues: [] } : d));
       },
       15 * 60 * 1000,
     );
     return () => clearTimeout(timer);
   }, [representativeVerified, demo]);
-  const saveDemo = (next: DemoState) => {
+  const saveDemo = async (next: DemoState, logs = activities) => {
+    await writeDemo(next, logs);
     setData(next);
-    localStorage.setItem("roomkeeper-demo-v1", JSON.stringify(next));
+    setActivities(logs);
   };
   async function loadLive(currentYear = year) {
     setLoading(true);
@@ -319,7 +336,7 @@ export function Workspace({ section }: { section: string }) {
         revenues,
       ] = await Promise.all([
         api<{ items: Property[]; total: number }>(
-          `properties?page=${page}&q=${encodeURIComponent(search)}${category ? "&category=" + category : ""}${status ? "&status=" + status : ""}${dealFilter ? "&dealType=" + dealFilter : ""}`,
+          `properties?page=${page}&q=${encodeURIComponent(search)}${category ? "&category=" + category : ""}${status ? "&status=" + status : ""}${dealFilter ? "&dealType=" + dealFilter : ""}${favoriteOnly ? "&favorites=true" : ""}${coBrokerageOnly ? "&coBrokerage=true" : ""}`,
         ),
         api<Customer[]>("customers"),
         api<Contract[]>("contracts"),
@@ -327,7 +344,7 @@ export function Workspace({ section }: { section: string }) {
         api<Dashboard>("dashboard"),
         verification.verified
           ? api<{ users: DemoState["users"] }>("office")
-          : Promise.resolve({ users: [] }),
+          : api<DemoState["users"]>("office/members").then((users) => ({ users })),
         verification.verified
           ? api<{ month: number; amount: string }[]>(
               `revenues?year=${currentYear}`,
@@ -358,38 +375,39 @@ export function Workspace({ section }: { section: string }) {
     }
   }
   useEffect(() => {
-    const cached = localStorage.getItem("roomkeeper-demo-v1");
-    let d = initialDemo();
-    try {
-      if (cached) {
-        d = JSON.parse(cached);
-        d.properties = d.properties.map((p) => ({
-          ...p,
-          dealType: p.dealType === "LEASE" ? "MONTHLY" : p.dealType,
-        }));
-        d.customers = d.customers.map((c) => ({
-          ...c,
-          dealType: c.dealType === "LEASE" ? "MONTHLY" : c.dealType,
-        }));
+    let active = true;
+    void (async () => {
+      let d = initialDemo();
+      let logs: Activity[] = [];
+      try {
+        const saved = await readDemo();
+        if (saved) { d = saved.data; logs = saved.activities; }
+        else {
+          const cached = localStorage.getItem("roomkeeper-demo-v1");
+          if (cached) {
+            d = JSON.parse(cached);
+            logs = JSON.parse(localStorage.getItem("roomkeeper-activity-v1") || "[]");
+            await writeDemo(d, logs);
+            localStorage.removeItem("roomkeeper-demo-v1");
+            localStorage.removeItem("roomkeeper-activity-v1");
+          }
+        }
+        d.properties = d.properties.map((p) => ({ ...p, dealType: p.dealType === "LEASE" ? "MONTHLY" : p.dealType }));
+        d.customers = d.customers.map((c) => ({ ...c, dealType: c.dealType === "LEASE" ? "MONTHLY" : c.dealType }));
+        d.schedules = d.schedules.map((s) => ({...s, assigneeId: s.assigneeId || d.user.id, assignee: s.assignee || {name:d.user.name} }));
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : "데모를 불러오지 못했습니다.");
       }
-    } catch {
-      localStorage.removeItem("roomkeeper-demo-v1");
-    }
-    setData(d);
-    if (localStorage.getItem("roomkeeper-mode") === "live") {
-      setData({
-        ...d,
-        properties: [],
-        customers: [],
-        contracts: [],
-        schedules: [],
-        tasks: [],
-        users: [],
-        revenues: Array(12).fill(0),
-      });
-      setDemo(false);
-      void loadLive().catch(() => setModal("login"));
-    }
+      if (!active) return;
+      setActivities(logs);
+      setData(d);
+      if (localStorage.getItem("roomkeeper-mode") === "live") {
+        setData({...d, properties:[],customers:[],contracts:[],schedules:[],tasks:[],users:[],revenues:Array(12).fill(0)});
+        setDemo(false);
+        void loadLive().catch(() => setModal("login"));
+      }
+    })();
+    return () => { active = false; };
     // Initial session restoration happens once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -400,11 +418,13 @@ export function Workspace({ section }: { section: string }) {
       clearTimeout(
         timer,
       ); /* eslint-disable-next-line react-hooks/exhaustive-deps */
-  }, [search, category, status, page, year, dealFilter]);
+  }, [search, category, status, page, year, dealFilter, favoriteOnly, coBrokerageOnly]);
   useEffect(() => {
     setSearch("");
     setCategory("");
     setDealFilter("");
+    setFavoriteOnly(false);
+    setCoBrokerageOnly(false);
     setStatus("");
     setPage(1);
   }, [section]);
@@ -427,9 +447,15 @@ export function Workspace({ section }: { section: string }) {
     message = "저장했습니다.",
   ) => {
     if (!data) return;
-    if (demo) saveDemo(change(data));
+    if (demo) {
+      const next = change(data);
+      const additions = demoChanges(data, next, data.user.name);
+      const logs = [...additions, ...activities].slice(0, 500);
+      await saveDemo(next, logs);
+    }
     else await api(path, method, body);
     if (!demo) await loadLive();
+    setActivityRevision((v) => v + 1);
     notify(message);
   };
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -465,6 +491,8 @@ export function Workspace({ section }: { section: string }) {
         return;
       }
       if (modal === "property") {
+        if (raw.photosReadPending === "true")
+          throw new Error("사진을 불러온 후 저장해 주세요.");
         if (raw.buildingLookupPending === "true")
           throw new Error("건물 정보 확인 후 저장해 주세요.");
         const body = {
@@ -476,6 +504,16 @@ export function Workspace({ section }: { section: string }) {
 
           buildingKey: str("buildingKey"),
           detailAddress: str("detailAddress"),
+          approvalDate: str("approvalDate") || null,
+          premium: str("category") === "RETAIL" ? num("premium") : 0,
+          parkingSpaces: str("parkingSpaces") ? num("parkingSpaces") : null,
+          roomCount: str("roomCount") ? num("roomCount") : null,
+          bathroomCount: str("bathroomCount") ? num("bathroomCount") : null,
+          bathroomType: (str("bathroomType") || null) as Property["bathroomType"],
+          isIllegalBuilding: str("isIllegalBuilding") === "" ? null : str("isIllegalBuilding") === "true",
+          buildingUse: str("buildingUse"),
+          coBrokerage: raw.coBrokerage === "on",
+          photos: JSON.parse(str("photos") || "[]") as string[],
           listedByTenant: raw.listedByTenant === "on",
           advertisingChannels: formData
             .getAll("advertisingChannels")
@@ -522,6 +560,7 @@ export function Workspace({ section }: { section: string }) {
           id: editingProperty?.id || uid(),
           status: editingProperty?.status || "VACANT",
           createdAt: editingProperty?.createdAt || new Date().toISOString(),
+          createdByName: editingProperty?.createdByName || data.user.name,
           assigneeId: editingProperty?.assigneeId || data.user.id,
           assignee: editingProperty?.assignee || { name: data.user.name },
         };
@@ -577,16 +616,21 @@ export function Workspace({ section }: { section: string }) {
         const body = {
           title: str("title"),
           type: str("type"),
+          assigneeId: str("assigneeId") || editingSchedule?.assigneeId || data.user.id,
           startsAt: new Date(str("startsAt") + "+09:00").toISOString(),
           endsAt: new Date(str("endsAt") + "+09:00").toISOString(),
           reminderMinutes: num("reminderMinutes"),
         };
         if (body.endsAt <= body.startsAt)
           throw new Error("종료 시간을 확인해 주세요.");
-        await mutate("schedules", "POST", body, (d) => ({
+        await mutate(editingSchedule ? `schedules/${editingSchedule.id}` : "schedules", editingSchedule ? "PATCH" : "POST", body, (d) => ({
           ...d,
-          schedules: [...d.schedules, { ...body, id: uid() }],
+          schedules: [...d.schedules.filter((s) => s.id !== editingSchedule?.id), {
+            ...body, id: editingSchedule?.id || uid(),
+            assignee: { name: d.users.find((u) => u.id === body.assigneeId)?.name || d.user.name },
+          }],
         }));
+        setEditingSchedule(null);
       } else if (modal === "task") {
         const body = { title: str("title"), dueAt: new Date().toISOString() };
         await mutate("tasks", "POST", body, (d) => ({
@@ -596,6 +640,7 @@ export function Workspace({ section }: { section: string }) {
       } else if (modal === "contract") {
         const body = {
           propertyId: str("propertyId"),
+          assigneeId: str("assigneeId") || data.user.id,
           customerId: str("customerId"),
           amount: num("amount"),
           commission: num("commission"),
@@ -623,6 +668,8 @@ export function Workspace({ section }: { section: string }) {
               id: uid(),
               property: d.properties.find((p) => p.id === body.propertyId)!,
               customer: d.customers.find((c) => c.id === body.customerId)!,
+              signedAt: new Date().toISOString(),
+              createdAt: new Date().toISOString(),
               stage: "PRELIMINARY",
               documents: [],
               histories: [
@@ -701,6 +748,7 @@ export function Workspace({ section }: { section: string }) {
   const open = (value: Modal) => {
     setError("");
     if (value === "property") setEditingProperty(null);
+    if (value === "schedule") setEditingSchedule(null);
     if (value === "contract")
       setContractPropertyId(
         data?.properties.find((p) => p.status === "VACANT")?.id || "",
@@ -723,8 +771,17 @@ export function Workspace({ section }: { section: string }) {
       (!category || p.category === category) &&
       (!status || p.status === status) &&
       (!dealFilter || p.dealType === dealFilter) &&
+      (!favoriteOnly || p.isFavorite) &&
+      (!coBrokerageOnly || p.coBrokerage) &&
       (!demo || `${p.title} ${p.address} ${p.region}`.includes(search.trim())),
   );
+  const toggleFavorite = async (p: Property) => {
+    const isFavorite = !p.isFavorite;
+    await mutate(`properties/${p.id}/favorite`, "PATCH", { favorite: isFavorite }, (d) => ({
+      ...d, properties: d.properties.map((item) => item.id === p.id ? { ...item, isFavorite } : item),
+    }), isFavorite ? "즐겨찾기에 추가했습니다." : "즐겨찾기를 해제했습니다.");
+    if (selectedProperty?.id === p.id) setSelectedProperty({ ...selectedProperty, isFavorite });
+  };
   const canWrite = data?.user.role !== "INTERN";
   const propertyTable = (items: Property[], compact = false) => (
     <div className="overflow-x-auto">
@@ -753,6 +810,7 @@ export function Workspace({ section }: { section: string }) {
                 <div className="flex items-center gap-3">
                   <PropertyPhoto
                     category={p.category}
+                    photos={p.photos}
                     className="h-16 w-20 rounded-lg sm:h-[72px] sm:w-24"
                   />
                   <div>
@@ -768,10 +826,11 @@ export function Workspace({ section }: { section: string }) {
                     <p className="mt-1 text-xs text-slate-500">
                       {p.region} · {p.address} {p.detailAddress}
                     </p>
+                    {!compact && <p className="mt-1 text-xs text-slate-400">등록자: {p.createdByName || "기존 등록자 미확인"}</p>}
                   </div>
                 </div>
               </td>
-              <td>{categories[p.category]}</td>
+              <td>{categories[p.category]}{p.coBrokerage && <span className="mt-1 block text-xs text-primary">공동중개</span>}</td>
               <td>
                 <div className="text-xs text-slate-400">
                   {dealTypes[p.dealType] || p.dealType}
@@ -793,7 +852,11 @@ export function Workspace({ section }: { section: string }) {
                 </td>
               )}
               <td>
-                <ChevronRight size={16} className="text-slate-300" />
+                <button type="button" aria-label={p.isFavorite ? "즐겨찾기 해제" : "즐겨찾기 추가"}
+                  aria-pressed={!!p.isFavorite} disabled={busy}
+                  className="p-2 text-amber-500" onClick={(e) => { e.stopPropagation(); void run(() => toggleFavorite(p)); }}>
+                  <Star size={18} fill={p.isFavorite ? "currentColor" : "none"} />
+                </button>
               </td>
             </tr>
           ))}
@@ -815,6 +878,10 @@ export function Workspace({ section }: { section: string }) {
         "임대료(월세는 월·연세는 연, 원)",
         "면적(m²)",
         "상태",
+        "방 개수",
+        "화장실 개수",
+        "화장실 남녀 구분",
+        "위반건축물 여부",
       ],
       ...filteredProperties.map((p) => [
         p.title,
@@ -826,6 +893,10 @@ export function Workspace({ section }: { section: string }) {
         p.monthlyRent,
         p.area,
         statuses[p.status],
+        p.roomCount ?? "미등록",
+        p.bathroomCount ?? "미등록",
+        bathroomTypes[p.bathroomType || ""] || "미확인",
+        p.isIllegalBuilding == null ? "미확인" : p.isIllegalBuilding ? "위반건축물" : "해당 없음",
       ]),
     ];
     const url = URL.createObjectURL(
@@ -983,9 +1054,9 @@ export function Workspace({ section }: { section: string }) {
                   : void run(async () => {
                       await api("auth/logout", "POST");
                       localStorage.setItem("roomkeeper-mode", "demo");
+                      await saveDemo(initialDemo(), []);
                       setDemo(true);
                       setRepresentativeVerified(false);
-                      saveDemo(initialDemo());
                       notify("로그아웃했습니다.");
                     })
               }
@@ -1186,18 +1257,14 @@ export function Workspace({ section }: { section: string }) {
                     }}
                     className="card group relative isolate overflow-hidden p-5"
                   >
-                    <PropertyPhoto
-                      category={type}
-                      className="absolute inset-0 -z-20 h-full w-full transition-transform group-hover:scale-105"
-                      sizes="(max-width: 1279px) 50vw, 25vw"
-                    />
+                    <Building2 className="absolute right-4 top-5 h-16 w-16 text-slate-100" />
                     <div className="absolute inset-0 -z-10 bg-gradient-to-r from-white via-white/90 to-white/10" />
                     <div className="text-sm font-semibold text-slate-700">{categories[type]}</div>
                     <div className="mt-6 text-3xl font-bold text-slate-900">
                       {data.properties.filter((p) => p.category === type).length}
                       <span className="ml-1 text-sm font-medium">건</span>
                     </div>
-                    <div className="mt-2 text-xs text-slate-500">{!demo ? "불러온 매물 기준 · " : ""}임시 참고 사진</div>
+                    <div className="mt-2 text-xs text-slate-500">{!demo ? "불러온 매물 기준 · " : ""}등록 매물</div>
                   </Link>
                 ))}
               </div>
@@ -1320,7 +1387,7 @@ export function Workspace({ section }: { section: string }) {
                               i % 2 ? "text-blue-500" : "text-primary",
                             )}
                           >
-                            {scheduleTypes[s.type]}
+                            {scheduleTypes[s.type] || "기존 만기"} · {s.assignee?.name || data.users.find((u) => u.id === s.assigneeId)?.name || "미확인"}
                           </span>
                           <div className="mt-1 text-sm font-medium text-slate-700">
                             {s.title}
@@ -1564,6 +1631,12 @@ export function Workspace({ section }: { section: string }) {
                   </button>
                 </div>
               </div>
+              <div className="flex flex-wrap gap-2 px-5 pb-4">
+                <Button variant={favoriteOnly ? "default" : "outline"} onClick={() => { setFavoriteOnly(!favoriteOnly); setPage(1); }}>
+                  <Star size={15} /> 즐겨찾기
+                </Button>
+                <Button variant={coBrokerageOnly ? "default" : "outline"} onClick={() => { setCoBrokerageOnly(!coBrokerageOnly); setPage(1); }}>공동중개</Button>
+              </div>
               <div className="px-5 pb-4 text-xs text-slate-400">
                 {demo ? filteredProperties.length : total}개 매물{" "}
               </div>
@@ -1598,14 +1671,16 @@ export function Workspace({ section }: { section: string }) {
                               <div className="relative">
                                 <PropertyPhoto
                                   category={p.category}
+                                  photos={p.photos}
                                   className="aspect-[16/10] w-full"
                                   sizes="(max-width: 767px) 100vw, (max-width: 1279px) 50vw, 33vw"
                                 />
                                 <div className="absolute right-3 top-3"><Badge value={p.status} /></div>
-                                <span className="absolute bottom-3 left-3 rounded bg-slate-950/60 px-2 py-1 text-xs text-white">임시 참고 사진</span>
                               </div>
                               <div className="p-5">
                                 <div className="font-bold">{p.title}</div>
+                                {p.coBrokerage && <span className="mt-2 badge bg-emerald-50 text-primary">공동중개</span>}
+                                <p className="mt-2 text-xs text-slate-400">담당: {p.assignee?.name || "미확인"} · 등록: {p.createdByName || "미확인"}</p>
                                 <div className="mt-2 text-xs text-slate-400">
                                   {p.address}
                                 </div>
@@ -1835,7 +1910,9 @@ export function Workspace({ section }: { section: string }) {
                 <span>날짜를 눌러 일정 등록</span>
                 <span className="text-primary">● 미팅</span>
                 <span className="text-indigo-500">● 계약</span>
-                <span className="text-amber-600">● 잔금 / 만기</span>
+                <span className="text-amber-600">● 잔금</span>
+                <span className="text-slate-500">● 일반 일정</span>
+                <span className="text-rose-500">● 휴무</span>
               </div>
               <Calendar
                 events={data.schedules}
@@ -1878,6 +1955,7 @@ export function Workspace({ section }: { section: string }) {
                     <tr>
                       <th>계약 매물</th>
                       <th>계약 고객</th>
+                      <th>담당자</th>
                       <th>계약 금액</th>
                       <th>중개보수</th>
                       <th>진행 단계</th>
@@ -1904,6 +1982,7 @@ export function Workspace({ section }: { section: string }) {
                           </p>
                         </td>
                         <td>{c.customer.name}</td>
+                        <td>{c.assignee?.name || data.users.find((u) => u.id === c.assigneeId)?.name || "미확인"}</td>
                         <td>{money(c.amount)}</td>
                         <td>{money(c.commission)}</td>
                         <td>
@@ -1930,6 +2009,8 @@ export function Workspace({ section }: { section: string }) {
               </section>
             </>
           )}
+          {section === "personal" && <PersonalWorkspace userId={data.user.id} userName={data.user.name} contracts={data.contracts} schedules={data.schedules} demo={demo} canEdit={canWrite} />}
+          {section === "activity" && <ActivityFeed refreshToken={activityRevision} demo={demo} activities={activities} />}
           {section === "tools" && (
             <div className="grid gap-6 xl:grid-cols-2">
               <section className="card p-7">
@@ -2230,7 +2311,7 @@ export function Workspace({ section }: { section: string }) {
                     setRepresentativeVerified(false);
                     if (!demo)
                       setData((d) =>
-                        d ? { ...d, revenues: [], users: [] } : d,
+                        d ? { ...d, revenues: [] } : d,
                       );
                   })
                 }
@@ -2256,8 +2337,10 @@ export function Workspace({ section }: { section: string }) {
               {demo && (
                 <button
                   onClick={() => {
-                    saveDemo(initialDemo());
-                    notify("샘플 데이터를 초기화했습니다.");
+                    void run(async () => {
+                      await saveDemo(initialDemo(), []);
+                      notify("샘플 데이터를 초기화했습니다.");
+                    });
                   }}
                 >
                   데모 초기화
@@ -2444,11 +2527,14 @@ export function Workspace({ section }: { section: string }) {
               )}
               {modal === "schedule" && (
                 <>
-                  <Field name="title" label="일정명" required />
+                  <Field name="title" label="일정명" defaultValue={editingSchedule?.title} required />
+                  <Field name="assigneeId" label="일정 담당자" required disabled={data.user.role !== "MASTER"} defaultValue={editingSchedule?.assigneeId || data.user.id}
+                    options={Object.fromEntries(data.users.map((u) => [u.id, u.name]))} />
                   <Field
                     name="type"
                     label="일정 유형"
                     options={scheduleTypes}
+                    defaultValue={editingSchedule?.type === "EXPIRY" ? "GENERAL" : editingSchedule?.type}
                     required
                   />
                   <Field
@@ -2456,7 +2542,7 @@ export function Workspace({ section }: { section: string }) {
                     label="시작 시간 (한국 시간)"
                     type="datetime-local"
                     defaultValue={
-                      scheduleDate ? `${scheduleDate}T10:00` : undefined
+                      editingSchedule ? new Date(new Date(editingSchedule.startsAt).getTime() + 9 * 3600000).toISOString().slice(0,16) : scheduleDate ? `${scheduleDate}T10:00` : undefined
                     }
                     required
                   />
@@ -2465,7 +2551,7 @@ export function Workspace({ section }: { section: string }) {
                     label="종료 시간 (한국 시간)"
                     type="datetime-local"
                     defaultValue={
-                      scheduleDate ? `${scheduleDate}T11:00` : undefined
+                      editingSchedule ? new Date(new Date(editingSchedule.endsAt).getTime() + 9 * 3600000).toISOString().slice(0,16) : scheduleDate ? `${scheduleDate}T11:00` : undefined
                     }
                     required
                   />
@@ -2474,10 +2560,10 @@ export function Workspace({ section }: { section: string }) {
                     label="알림 (시작 몇 분 전)"
                     type="number"
                     min="0"
-                    defaultValue="30"
+                    defaultValue={editingSchedule?.reminderMinutes ?? 30}
                   />
                   <p className="text-xs text-slate-400">
-                    설정된 시간에 상단 알림 패널에서 확인할 수 있습니다.
+                    설정된 시간에 상단 알림 패널에서 확인할 수 있습니다. 휴무는 시작일부터 종료일까지 달력에 표시합니다.
                   </p>
                 </>
               )}
@@ -2504,6 +2590,8 @@ export function Workspace({ section }: { section: string }) {
                         ))}
                     </select>
                   </label>
+                  <Field name="assigneeId" label="계약 담당자" required defaultValue={data.user.id}
+                    options={Object.fromEntries(data.users.filter((u) => data.user.role === "MASTER" || u.id === data.user.id).map((u) => [u.id, u.name]))} />
                   <Field
                     name="customerId"
                     label="계약 고객"
@@ -2639,14 +2727,7 @@ export function Workspace({ section }: { section: string }) {
         <DialogContent title={selectedProperty?.title || "매물 상세"}>
           {selectedProperty && (
             <>
-              <div className="relative mb-5">
-                <PropertyPhoto
-                  category={selectedProperty.category}
-                  className="aspect-[16/10] w-full rounded-xl"
-                  sizes="(max-width: 575px) 100vw, 520px"
-                />
-                <span className="absolute bottom-3 left-3 rounded bg-slate-950/60 px-2 py-1 text-xs text-white">임시 참고 사진 · 실제 매물과 다를 수 있습니다</span>
-              </div>
+              <PropertyGallery key={selectedProperty.id} category={selectedProperty.category} photos={selectedProperty.photos} />
               <div className="flex items-center justify-between">
                 <span className="text-sm text-slate-500">
                   {categories[selectedProperty.category]} ·{" "}
@@ -2705,6 +2786,17 @@ export function Workspace({ section }: { section: string }) {
               </div>
               <dl className="my-5 grid grid-cols-2 gap-4 rounded-lg border p-4 text-sm">
                 {[
+                  ["등록자", selectedProperty.createdByName || "기존 매물 · 등록자 기록 없음"],
+                  ["담당자", selectedProperty.assignee?.name || data.users.find((u) => u.id === selectedProperty.assigneeId)?.name || "미확인"],
+                  ["사용승인일", selectedProperty.approvalDate || "미등록"],
+                  ["건축물 용도", selectedProperty.buildingUse || "미등록"],
+                  ["주차 대수", selectedProperty.parkingSpaces == null ? "미등록" : `${selectedProperty.parkingSpaces}대`],
+                  ["방 개수", selectedProperty.roomCount == null ? "미등록" : `${selectedProperty.roomCount}개`],
+                  ["화장실 개수", selectedProperty.bathroomCount == null ? "미등록" : `${selectedProperty.bathroomCount}개`],
+                  ["화장실 남녀 구분", bathroomTypes[selectedProperty.bathroomType || ""] || "미확인"],
+                  ["위반건축물 여부", selectedProperty.isIllegalBuilding == null ? "미확인" : selectedProperty.isIllegalBuilding ? "위반건축물" : "해당 없음"],
+                  ...(selectedProperty.category === "RETAIL" ? [["권리금", money(selectedProperty.premium)]] : []),
+                  ["공동중개", selectedProperty.coBrokerage ? "공동중개 매물" : "일반 매물"],
                   ["월 관리비", money(selectedProperty.managementFee)],
                   [
                     "방향",
@@ -2746,6 +2838,10 @@ export function Workspace({ section }: { section: string }) {
                 ))}
               </dl>
               <div className="mb-5 flex flex-wrap gap-2">
+                <Button variant="outline" disabled={busy} onClick={() => void run(() => toggleFavorite(selectedProperty))}>
+                  <Star size={16} fill={selectedProperty.isFavorite ? "currentColor" : "none"} />
+                  {selectedProperty.isFavorite ? "즐겨찾기 해제" : "즐겨찾기 추가"}
+                </Button>
                 <Button
                   variant="outline"
                   onClick={() => {
@@ -2791,6 +2887,10 @@ export function Workspace({ section }: { section: string }) {
                         ],
                         ["방향", directions[p.direction || ""] || "미확인"],
                         ["월 관리비", money(p.managementFee)],
+                        ["방 개수", p.roomCount == null ? "미등록" : `${p.roomCount}개`],
+                        ["화장실 개수", p.bathroomCount == null ? "미등록" : `${p.bathroomCount}개`],
+                        ["화장실 남녀 구분", bathroomTypes[p.bathroomType || ""] || "미확인"],
+                        ["위반건축물 여부", p.isIllegalBuilding == null ? "미확인" : p.isIllegalBuilding ? "위반건축물" : "해당 없음"],
                       ]
                         .map(
                           ([label, value]) =>
@@ -2823,6 +2923,7 @@ export function Workspace({ section }: { section: string }) {
               <p className="whitespace-pre-wrap text-sm leading-6 text-slate-500">
                 {selectedProperty.description || "등록된 설명이 없습니다."}
               </p>
+              <ActivityFeed refreshToken={activityRevision} demo={demo} activities={activities} entityType="property" entityId={selectedProperty.id} />
               {canWrite && (
                 <label className="field mt-6">
                   매물 상태
@@ -2897,7 +2998,7 @@ export function Workspace({ section }: { section: string }) {
                           ),
                         }),
                       );
-                      setSelectedProperty({ ...selectedProperty, assigneeId });
+                      setSelectedProperty({ ...selectedProperty, assigneeId, assignee: { name: data.users.find((u) => u.id === assigneeId)?.name || "미확인" } });
                     })
                   }
                 />
@@ -2953,11 +3054,12 @@ export function Workspace({ section }: { section: string }) {
                           ),
                         }),
                       );
-                      setSelectedCustomer({ ...selectedCustomer, assigneeId });
+                      setSelectedCustomer({ ...selectedCustomer, assigneeId, assignee: { name: data.users.find((u) => u.id === assigneeId)?.name || "미확인" } });
                     })
                   }
                 />
               )}
+              <ActivityFeed refreshToken={activityRevision} demo={demo} activities={activities} entityType="customer" entityId={selectedCustomer.id} />
               <h3 className="mt-6 font-semibold">상담 이력</h3>
               <div className="mt-4 max-h-60 space-y-3 overflow-y-auto">
                 {selectedCustomer.notes.map((n) => (
@@ -3206,7 +3308,8 @@ export function Workspace({ section }: { section: string }) {
                   </label>
                 )}
               </div>
-              <h3 className="mt-6 text-sm font-semibold">변경 이력</h3>
+              <ActivityFeed refreshToken={activityRevision} demo={demo} activities={activities} entityType="contract" entityId={selectedContract.id} />
+              <h3 className="mt-6 text-sm font-semibold">단계 변경 이력</h3>
               <div className="mt-3 space-y-3">
                 {selectedContract.histories.map((h) => (
                   <div
@@ -3238,8 +3341,9 @@ export function Workspace({ section }: { section: string }) {
           {selectedSchedule && (
             <>
               <span className="badge bg-emerald-50 text-primary">
-                {scheduleTypes[selectedSchedule.type]}
+                {scheduleTypes[selectedSchedule.type] || "기존 만기"}
               </span>
+              <p className="mt-4 text-sm">담당자: {selectedSchedule.assignee?.name || data.users.find((u) => u.id === selectedSchedule.assigneeId)?.name || "미확인"}</p>
               <p className="mt-5 text-sm">
                 {dayLabel(selectedSchedule.startsAt)}
               </p>
@@ -3250,6 +3354,10 @@ export function Workspace({ section }: { section: string }) {
               <p className="mt-4 text-sm text-slate-500">
                 시작 {selectedSchedule.reminderMinutes}분 전 알림
               </p>
+              <ActivityFeed refreshToken={activityRevision} demo={demo} activities={activities} entityType="schedule" entityId={selectedSchedule.id} />
+              {canWrite && <Button className="mt-4 mr-2" variant="outline" onClick={() => {
+                setEditingSchedule(selectedSchedule); setSelectedSchedule(null); setModal("schedule");
+              }}>일정 수정</Button>}
               {canWrite && (
                 <Button
                   className="mt-6"

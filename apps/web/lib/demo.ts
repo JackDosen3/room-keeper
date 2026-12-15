@@ -84,9 +84,12 @@ export function initialDemo() {
     price: [0, 0, 1800000000, 4500000000, 0, 0, 0, 850000000][i],
     deposit: [100000000, 50000000, 0, 0, 70000000, 30000000, 200000000, 0][i],
     monthlyRent: [4500000, 3200000, 0, 0, 3800000, 2200000, 10000000, 0][i],
+    createdByName: i % 2 ? "박서준" : user.name,
+    coBrokerage: i === 1 || i === 5,
+    photos: [],
     description:
       "채광이 좋고 접근성이 뛰어난 매물입니다. 자세한 조건은 담당 중개사에게 문의해 주세요.",
-    assigneeId: user.id,
+    assigneeId: i % 2 ? "demo-agent" : user.id,
     assignee: { name: i % 2 ? "박서준" : "김지우" },
     createdAt: at(10, -i),
   }));
@@ -142,6 +145,7 @@ export function initialDemo() {
   const contracts: Contract[] = [
     {
       id: "demo-k0",
+      assigneeId: user.id,
       propertyId: properties[1].id,
       customerId: customers[0].id,
       property: properties[1],
@@ -162,6 +166,7 @@ export function initialDemo() {
     },
     {
       id: "demo-k1",
+      assigneeId: "demo-agent",
       propertyId: properties[3].id,
       customerId: customers[1].id,
       property: properties[3],
@@ -175,6 +180,8 @@ export function initialDemo() {
     },
     {
       id: "demo-k2",
+      assigneeId: user.id,
+      balanceAt: at(14, -2),
       propertyId: properties[2].id,
       customerId: customers[1].id,
       property: properties[2],
@@ -189,6 +196,8 @@ export function initialDemo() {
   const schedules: Schedule[] = [
     {
       id: "demo-s0",
+      assigneeId: user.id,
+      assignee: { name: user.name },
       title: "이수민 고객 · 성수 상가 현장 미팅",
       type: "MEETING",
       startsAt: at(11),
@@ -197,6 +206,8 @@ export function initialDemo() {
     },
     {
       id: "demo-s1",
+      assigneeId: "demo-agent",
+      assignee: { name: "박서준" },
       title: "서초 프라임 빌딩 계약 서류 확인",
       type: "CONTRACT",
       startsAt: at(14),
@@ -205,6 +216,8 @@ export function initialDemo() {
     },
     {
       id: "demo-s2",
+      assigneeId: user.id,
+      assignee: { name: user.name },
       title: "성수 어반스퀘어 잔금",
       type: "BALANCE",
       startsAt: at(14, 3),

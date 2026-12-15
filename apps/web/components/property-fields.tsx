@@ -1,8 +1,11 @@
 "use client";
 import { useRef, useState } from "react";
 import { Button } from "./ui/button";
+import { Trash2 } from "lucide-react";
 import {
   advertisingChannels,
+  bathroomTypes,
+  buildingUses,
   categories,
   dealTypes,
   directions,
@@ -62,6 +65,10 @@ export function PropertyFields({
     address: string,
   ) => Promise<string | undefined>;
 }) {
+  const [category, setCategory] = useState(initial?.category || "BUILDING");
+  const [photos, setPhotos] = useState<string[]>(initial?.photos || []);
+  const [photosReadPending, setPhotosReadPending] = useState(false);
+  const [photoError, setPhotoError] = useState("");
   const [dealType, setDealType] = useState(initial?.dealType || "SALE");
   const [address, setAddress] = useState(initial?.address || "");
   const [region, setRegion] = useState(initial?.region || "");
@@ -77,6 +84,43 @@ export function PropertyFields({
   const [lookupBusy, setLookupBusy] = useState(false);
   const searchContainer = useRef<HTMLDivElement>(null);
   const requestId = useRef(0);
+  async function addPhotos(files: FileList | null) {
+    if (!files?.length) return;
+    setPhotoError("");
+    const selected = Array.from(files);
+    if (photos.length + selected.length > 5) {
+      setPhotoError("사진은 최대 5장까지 등록할 수 있습니다.");
+      return;
+    }
+    if (selected.some((file) => !["image/jpeg", "image/png", "image/webp"].includes(file.type))) {
+      setPhotoError("JPG, PNG, WebP 사진을 선택해 주세요.");
+      return;
+    }
+    if (selected.some((file) => file.size > 2 * 1024 * 1024)) {
+      setPhotoError("사진 한 장의 크기는 2MB 이하여야 합니다.");
+      return;
+    }
+    setPhotosReadPending(true);
+    try {
+      const results = await Promise.all(selected.map((file) => new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const value = String(reader.result);
+          const preview = new Image();
+          preview.onload = () => resolve(value);
+          preview.onerror = () => reject(new Error("사진 파일을 확인할 수 없습니다. 다른 사진을 선택해 주세요."));
+          preview.src = value;
+        };
+        reader.onerror = () => reject(new Error("사진을 읽지 못했습니다. 다시 선택해 주세요."));
+        reader.readAsDataURL(file);
+      })));
+      setPhotos((current) => [...current, ...results]);
+    } catch (error) {
+      setPhotoError(error instanceof Error ? error.message : "사진을 불러오지 못했습니다.");
+    } finally {
+      setPhotosReadPending(false);
+    }
+  }
   async function searchAddress() {
     setSearchError("");
     setSearching(true);
@@ -145,6 +189,7 @@ export function PropertyFields({
         type={type}
         required={required}
         min={min}
+        max={["roomCount", "bathroomCount", "parkingSpaces"].includes(name) ? 100000 : undefined}
         step={
           type === "number"
             ? ["area", "contractArea"].includes(name)
@@ -165,6 +210,8 @@ export function PropertyFields({
         name="buildingLookupPending"
         value={String(lookupBusy)}
       />
+      <input type="hidden" name="photos" value={JSON.stringify(photos)} />
+      <input type="hidden" name="photosReadPending" value={String(photosReadPending)} />
       {field("title", "매물명", "text", true)}
       <div className="grid grid-cols-2 gap-4">
         <label className="field">
@@ -173,7 +220,8 @@ export function PropertyFields({
             aria-label="매물 유형"
             name="category"
             className="input"
-            defaultValue={initial?.category || "BUILDING"}
+            value={category}
+            onChange={(event) => setCategory(event.target.value)}
           >
             {Object.entries(categories).map(([key, label]) => (
               <option key={key} value={key}>
@@ -239,6 +287,51 @@ export function PropertyFields({
       <input type="hidden" name="buildingKey" value={buildingKey} />
       {region && <p className="text-sm text-primary">지역: {region}</p>}
       {field("detailAddress", "동·층·호 등 상세주소")}
+      <div className="grid grid-cols-2 gap-4">
+        <label className="field">
+          건축물 용도
+          <select name="buildingUse" className="input" defaultValue={initial?.buildingUse || ""}>
+            <option value="">미확인</option>
+            {initial?.buildingUse && !buildingUses.includes(initial.buildingUse) && <option value={initial.buildingUse}>{initial.buildingUse}</option>}
+            {buildingUses.map((use) => <option key={use} value={use}>{use}</option>)}
+          </select>
+        </label>
+        {field("approvalDate", "사용승인일", "date")}
+        {field("parkingSpaces", "주차 가능 대수", "number", false, "0")}
+        {category === "RETAIL" && field("premium", "권리금 (원)", "number", false, "0")}
+      </div>
+      <fieldset className="rounded-lg border border-slate-200 p-4">
+        <legend className="px-1 font-semibold">방 · 화장실 및 건축물 정보</legend>
+        <div className="grid grid-cols-2 gap-4">
+          {field("roomCount", "방 개수", "number", false, "0")}
+          <label className="field">
+            위반건축물 여부
+            <select
+              name="isIllegalBuilding"
+              className="input"
+              defaultValue={initial?.isIllegalBuilding == null ? "" : String(initial.isIllegalBuilding)}
+            >
+              <option value="">미확인</option>
+              <option value="false">해당 없음</option>
+              <option value="true">위반건축물</option>
+            </select>
+          </label>
+          {field("bathroomCount", "화장실 개수", "number", false, "0")}
+          <label className="field">
+            화장실 남녀 구분
+            <select name="bathroomType" className="input" defaultValue={initial?.bathroomType || ""}>
+              <option value="">미확인</option>
+              {Object.entries(bathroomTypes).map(([key, label]) => (
+                <option key={key} value={key}>{label}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </fieldset>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="coBrokerage" defaultChecked={initial?.coBrokerage || false} />
+        공동중개 매물
+      </label>
       <div className="grid grid-cols-2 gap-4">
         {field("area", "전용면적 (m²)", "number", true, "0.01")}
         {field("contractArea", "계약면적 (m²)", "number", false, "0.01")}
@@ -361,6 +454,25 @@ export function PropertyFields({
           defaultValue={initial?.description}
         />
       </label>
+      <fieldset className="space-y-3 rounded-lg border border-slate-200 p-4">
+        <legend className="px-1 font-semibold">매물 사진 ({photos.length}/5)</legend>
+        <p className="text-xs text-slate-500">JPG, PNG, WebP · 장당 2MB 이하 · 첫 번째 사진이 대표 사진으로 표시됩니다.</p>
+        {photos.length > 0 && <div className="grid grid-cols-3 gap-3">
+          {photos.map((photo, index) => <div key={`${index}-${photo.slice(-20)}`} className="overflow-hidden rounded-lg border border-slate-200">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={photo} alt={`등록 사진 ${index + 1}`} className="aspect-square w-full object-cover" />
+            <button type="button" className="flex w-full items-center justify-center gap-1 py-2 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-50" disabled={photosReadPending} onClick={() => setPhotos((current) => current.filter((_, i) => i !== index))} aria-label={`사진 ${index + 1} 삭제`}>
+              <Trash2 size={13} /> 삭제
+            </button>
+          </div>)}
+        </div>}
+        <label className="field">
+          사진 추가
+          <input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={photosReadPending || photos.length >= 5} className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2" onChange={(event) => { void addPhotos(event.target.files); event.target.value = ""; }} />
+        </label>
+        {photosReadPending && <p role="status" className="text-xs text-slate-500">사진을 불러오는 중…</p>}
+        {photoError && <p role="alert" className="text-sm text-red-600">{photoError}</p>}
+      </fieldset>
     </>
   );
 }

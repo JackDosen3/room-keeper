@@ -8,7 +8,7 @@
     "dev": "concurrently -n web,api -c cyan,green \"npm run dev -w @room/web\" \"npm run dev -w @room/api\"",
     "build": "npm run build -w @room/api && npm run build -w @room/web",
     "typecheck": "npm run typecheck --workspaces",
-    "test": "npm run test -w @room/api",
+    "test": "npm run test -w @room/api && node --import tsx --test apps/web/lib/*.test.ts",
     "db:generate": "npm run db:generate -w @room/api",
     "db:migrate": "npm run db:migrate -w @room/api",
     "db:seed": "npm run db:seed -w @room/api"

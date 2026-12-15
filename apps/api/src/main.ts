@@ -40,6 +40,7 @@ import {
   Category,
   DealType,
 } from "@prisma/client";
+import { json, urlencoded } from "express";
 import type { Request, Response } from "express";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
@@ -51,6 +52,7 @@ import { resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import * as D from "./dto";
 import { scoreMatch } from "./matching";
+import { auditChanges } from "./audit";
 const db = new PrismaClient();
 const safeUser = {
   id: true,
@@ -147,6 +149,21 @@ async function contract(req: AuthRequest, id: string) {
   if (!row) throw new NotFoundException("계약을 찾을 수 없습니다.");
   return row;
 }
+type AuditRow = Record<string, unknown>;
+async function audit(tx: Prisma.TransactionClient, req: AuthRequest, entityType: string, entityId: string, entityTitle: string, action: string, before: AuditRow | null, after: AuditRow | null, privateToUserId?: string) {
+  const changes = auditChanges(before,after);
+  if (!changes.length) return;
+  for(const change of changes) {
+    if(change.field !== "assigneeId") continue;
+    for(const side of ["before","after"] as const) {
+      const value=change[side];
+      if(typeof value !== "string") continue;
+      const user=await tx.user.findFirst({where:{id:value,officeId:req.actor.officeId},select:{name:true}});
+      change[side]=user?.name || "담당자 미확인";
+    }
+  }
+  await tx.auditLog.create({data:{officeId:req.actor.officeId, entityType, entityId, entityTitle, action, actorId:req.actor.id, actorName:req.actor.name, privateToUserId, changes: changes as Prisma.InputJsonArray}});
+}
 @Injectable()
 class AuthGuard implements CanActivate {
   async canActivate(context: ExecutionContext) {
@@ -205,6 +222,10 @@ class Errors implements ExceptionFilter {
             ? "이미 등록되었거나 동시에 변경된 데이터입니다."
             : "데이터 제약 조건을 확인하세요.",
       });
+      return;
+    }
+    if (typeof error === "object" && error && "status" in error && error.status === 413) {
+      res.status(413).json({statusCode:413,message:"사진 용량이 너무 큽니다. 사진을 줄여 다시 시도하세요."});
       return;
     }
     console.error(error);
@@ -316,6 +337,52 @@ class ApiController {
     });
     return { verified: false };
   }
+  @Get("activity") async activity(
+    @Req() req: AuthRequest,
+    @Query("entityType") entityType?: string,
+    @Query("entityId") entityId?: string,
+    @Query("cursor") cursor?: string,
+  ) {
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if ((entityId && !uuid.test(entityId)) || (cursor && !uuid.test(cursor)))
+      throw new BadRequestException("잘못된 식별값");
+    const where: Prisma.AuditLogWhereInput = {
+      officeId: req.actor.officeId,
+      OR: [{ privateToUserId: null }, { privateToUserId: req.actor.id }],
+      ...(entityType ? { entityType } : {}),
+      ...(entityId ? { entityId } : {}),
+    };
+    if (cursor && !(await db.auditLog.findFirst({where: {...where, id: cursor},select:{id:true}})))
+      throw new BadRequestException("이력 조회 위치를 확인하세요.");
+    return db.auditLog.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 200,
+      ...(cursor ? {cursor:{id:cursor},skip:1} : {}),
+    });
+  }
+  @Get("office/members") members(@Req() req: AuthRequest) {
+    return db.user.findMany({where:{officeId:req.actor.officeId}, select:safeUser, orderBy:{name:"asc"}});
+  }
+  @Get("personal") async personal(@Req() req: AuthRequest) {
+    const [user, contracts, schedules] = await Promise.all([
+      db.user.findUniqueOrThrow({where:{id:req.actor.id},select:{id:true,name:true,baseSalary:true,commissionRate:true,deductionAmount:true}}),
+      db.contract.findMany({where:{officeId:req.actor.officeId,assigneeId:req.actor.id}, include:{property:true,customer:true,assignee:{select:{name:true}},histories:true,documents:{select:{id:true,originalName:true,size:true}}},orderBy:{createdAt:"desc"}}),
+      db.schedule.findMany({where:{officeId:req.actor.officeId,assigneeId:req.actor.id},include:{assignee:{select:{name:true}}},orderBy:{startsAt:"asc"}})
+    ]);
+    return {user,contracts,schedules};
+  }
+  @Patch("personal/settlement") async settlement(@Req() req: AuthRequest, @Body() raw:unknown) {
+    writeAccess(req);
+    const d = D.parse(D.SettlementDto,raw);
+    return db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${req.actor.id}::uuid FOR UPDATE`;
+      const before = await tx.user.findUniqueOrThrow({where:{id:req.actor.id}});
+      const result = await tx.user.update({where:{id:req.actor.id},data:d,select:{id:true,name:true,baseSalary:true,commissionRate:true,deductionAmount:true}});
+      await audit(tx,req,"settlement",req.actor.id,req.actor.name,"UPDATE",{baseSalary:before.baseSalary,commissionRate:before.commissionRate,deductionAmount:before.deductionAmount},{baseSalary:result.baseSalary,commissionRate:result.commissionRate,deductionAmount:result.deductionAmount},req.actor.id);
+      return result;
+    });
+  }
   @Get("dashboard") async dashboard(@Req() req: AuthRequest) {
     const officeId = req.actor.officeId;
     const start = new Date(
@@ -351,6 +418,7 @@ class ApiController {
       db.schedule.findMany({
         where: { officeId, startsAt: { gte: start, lt: end } },
         orderBy: { startsAt: "asc" },
+        include:{assignee:{select:{name:true}}},
       }),
       db.property.count({ where: { officeId, status: "VACANT" } }),
     ]);
@@ -378,10 +446,10 @@ class ApiController {
       ...(q.category ? { category: q.category } : {}),
     };
     const [items, total] = await Promise.all([
-      db.property.findMany({ where, take: 500, orderBy: { id: "asc" } }),
+      db.property.findMany({ where, take: 500, orderBy: { id: "asc" },include:{assignee:{select:{name:true}},favorites:{where:{userId:req.actor.id},select:{userId:true}}} }),
       db.property.count({ where }),
     ]);
-    return { items, total, truncated: total > 500 };
+    return { items:items.map(({favorites,...p})=>({...p,isFavorite:favorites.length>0})), total, truncated: total > 500 };
   }
   @Get("properties/building") async buildingPassword(
     @Req() req: AuthRequest,
@@ -407,6 +475,8 @@ class ApiController {
     @Query("status") status?: string,
     @Query("region") region?: string,
     @Query("dealType") dealType?: string,
+    @Query("favorites") favorites?: string,
+    @Query("coBrokerage") coBrokerage?: string,
   ) {
     if (dealType && !Object.values(DealType).includes(dealType as DealType))
       throw new BadRequestException("잘못된 거래 유형");
@@ -423,6 +493,8 @@ class ApiController {
     const where: Prisma.PropertyWhereInput = {
       officeId: req.actor.officeId,
       ...(status ? { status: status as PropertyStatus } : {}),
+      ...(favorites === "true" ? {favorites:{some:{userId:req.actor.id}}} : {}),
+      ...(coBrokerage === "true" ? {coBrokerage:true} : {}),
       ...(region ? { region: { startsWith: region } } : {}),
       ...(dealType ? { dealType: dealType as DealType } : {}),
       ...(q
@@ -442,11 +514,11 @@ class ApiController {
         orderBy: [{ region: "asc" }, { createdAt: "desc" }],
         skip: (page - 1) * 50,
         take: 50,
-        include: { assignee: { select: { name: true } } },
+        include: { assignee: { select: { name: true } }, favorites:{where:{userId:req.actor.id},select:{userId:true}} },
       }),
       db.property.count({ where }),
     ]);
-    return { items, total, page, pageSize: 50 };
+    return { items:items.map(({favorites,...p}) => ({...p,isFavorite:favorites.length>0})), total, page, pageSize: 50 };
   }
   @Post("properties") async createProperty(
     @Req() req: AuthRequest,
@@ -537,17 +609,21 @@ class ApiController {
         officeId: req.actor.officeId,
         expiryDate: d.listedByTenant ? d.expiryDate : null,
         insuranceLimit: d.dealType === "JEONSE" ? d.insuranceLimit : null,
+        premium: d.category === "RETAIL" ? (d.premium ?? 0) : 0,
       };
-      await tx.property.updateMany({
-        where: {
-          officeId: req.actor.officeId,
-          OR: [{ buildingKey }, { address: d.address }],
-        },
-        data: { commonPassword, buildingKey },
-      });
-      return id
-        ? tx.property.update({ where: { id }, data })
-        : tx.property.create({ data });
+      const siblings = await tx.property.findMany({where:{officeId:req.actor.officeId,OR:[{buildingKey},{address:d.address}]}});
+      const current = id ? await tx.property.findUniqueOrThrow({where:{id}}) : null;
+      for (const sibling of siblings) {
+        if (sibling.id === id) continue;
+        if (sibling.commonPassword === commonPassword && sibling.buildingKey === buildingKey) continue;
+        const updated = await tx.property.update({where:{id:sibling.id},data:{commonPassword,buildingKey}});
+        await audit(tx,req,"property",sibling.id,sibling.title,"UPDATE",sibling,updated);
+      }
+      const row = id
+        ? await tx.property.update({ where: { id }, data })
+        : await tx.property.create({ data:{...data,createdByName:req.actor.name} });
+      await audit(tx,req,"property",row.id,row.title,id ? "UPDATE":"CREATE",current,row);
+      return row;
     });
   }
   @Patch("properties/:id") async updateProperty(
@@ -563,11 +639,25 @@ class ApiController {
     await assignee(req.actor.officeId, assigneeId);
     return this.saveProperty(req, d, assigneeId, id);
   }
-  @Get("properties/:id") getProperty(
+  @Get("properties/:id") async getProperty(
     @Req() req: AuthRequest,
     @Param("id", new ParseUUIDPipe()) id: string,
   ) {
-    return property(req, id);
+    const row = await property(req, id);
+    const [owner, favorite] = await Promise.all([db.user.findUnique({where:{id:row.assigneeId},select:{name:true}}),db.propertyFavorite.findUnique({where:{userId_propertyId:{userId:req.actor.id,propertyId:id}}})]);
+    return {...row,assignee:owner,isFavorite:!!favorite};
+  }
+  @Patch("properties/:id/favorite") async favorite(@Req() req: AuthRequest,@Param("id",new ParseUUIDPipe()) id:string,@Body() raw:unknown) {
+    const d=D.parse(D.FavoriteDto,raw);
+    await property(req,id);
+    return db.$transaction(async tx=> {
+      const previous=await tx.propertyFavorite.findUnique({where:{userId_propertyId:{userId:req.actor.id,propertyId:id}}});
+      if(d.favorite) await tx.propertyFavorite.upsert({where:{userId_propertyId:{userId:req.actor.id,propertyId:id}},create:{officeId:req.actor.officeId,userId:req.actor.id,propertyId:id},update:{}});
+      else await tx.propertyFavorite.deleteMany({where:{officeId:req.actor.officeId,userId:req.actor.id,propertyId:id}});
+      const p=await tx.property.findUniqueOrThrow({where:{id}});
+      await audit(tx,req,"property",id,p.title,"UPDATE",{favorite:!!previous},{favorite:d.favorite},req.actor.id);
+      return {isFavorite:d.favorite};
+    });
   }
   @Patch("properties/:id/status") async status(
     @Req() req: AuthRequest,
@@ -587,7 +677,11 @@ class ApiController {
         throw new ConflictException(
           "진행 중인 계약이 있는 매물은 계약 단계에서 변경하세요.",
         );
-      return tx.property.update({ where: { id }, data: d });
+      await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${id}::uuid FOR UPDATE`;
+      const before = await tx.property.findUniqueOrThrow({where:{id}});
+      const row = await tx.property.update({ where: { id }, data: d });
+      await audit(tx,req,"property",id,row.title,"UPDATE",before,row);
+      return row;
     });
   }
   @Patch("properties/:id/assignee") async assignProperty(
@@ -599,7 +693,13 @@ class ApiController {
     const d = D.parse(D.AssignmentDto, raw);
     await property(req, id);
     await assignee(req.actor.officeId, d.assigneeId);
-    return db.property.update({ where: { id }, data: d });
+    return db.$transaction(async tx=> {
+      await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${id}::uuid FOR UPDATE`;
+      const before = await tx.property.findUniqueOrThrow({where:{id}});
+      const row = await tx.property.update({where:{id},data:d});
+      await audit(tx,req,"property",id,row.title,"UPDATE",before,row);
+      return row;
+    });
   }
   @Get("customers") customers(@Req() req: AuthRequest) {
     return db.customer.findMany({
@@ -628,8 +728,10 @@ class ApiController {
     const assigneeId = d.assigneeId || req.actor.id;
     if (assigneeId !== req.actor.id) master(req);
     await assignee(req.actor.officeId, assigneeId);
-    return db.customer.create({
-      data: { ...d, officeId: req.actor.officeId, assigneeId },
+    return db.$transaction(async tx=> {
+      const row = await tx.customer.create({data:{...d,officeId:req.actor.officeId,assigneeId}});
+      await audit(tx,req,"customer",row.id,row.name,"CREATE",null,row);
+      return row;
     });
   }
   @Get("customers/:id") getCustomer(
@@ -647,7 +749,13 @@ class ApiController {
     const d = D.parse(D.AssignmentDto, raw);
     await customer(req, id);
     await assignee(req.actor.officeId, d.assigneeId);
-    return db.customer.update({ where: { id }, data: d });
+    return db.$transaction(async tx=> {
+      await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${id}::uuid FOR UPDATE`;
+      const before = await tx.customer.findUniqueOrThrow({where:{id}});
+      const row = await tx.customer.update({where:{id},data:d});
+      await audit(tx,req,"customer",id,row.name,"UPDATE",before,row);
+      return row;
+    });
   }
   @Post("customers/:id/notes") async note(
     @Req() req: AuthRequest,
@@ -656,9 +764,11 @@ class ApiController {
   ) {
     writeAccess(req);
     const d = D.parse(D.NoteDto, raw);
-    await customer(req, id);
-    return db.consultation.create({
-      data: { customerId: id, content: d.content, authorName: req.actor.name },
+    const c = await customer(req,id);
+    return db.$transaction(async tx=> {
+      const row = await tx.consultation.create({data:{customerId:id,content:d.content,authorName:req.actor.name}});
+      await audit(tx,req,"customer",id,c.name,"NOTE",null,{content:d.content});
+      return row;
     });
   }
   @Get("matching/customer/:id") async matching(
@@ -704,6 +814,7 @@ class ApiController {
         endsAt: { gte: from },
       },
       orderBy: { startsAt: "asc" },
+      include:{assignee:{select:{name:true}}},
       take: 1000,
     });
   }
@@ -718,25 +829,45 @@ class ApiController {
     const assigneeId = d.assigneeId || req.actor.id;
     if (assigneeId !== req.actor.id) master(req);
     await assignee(req.actor.officeId, assigneeId);
-    return db.schedule.create({
-      data: { ...d, assigneeId, officeId: req.actor.officeId },
+    return db.$transaction(async tx=> {
+      const row = await tx.schedule.create({data:{...d,assigneeId,officeId:req.actor.officeId},include:{assignee:{select:{name:true}}}});
+      await audit(tx,req,"schedule",row.id,row.title,"CREATE",null,row);
+      return row;
     });
   }
-  @Delete("schedules/:id") async deleteSchedule(
-    @Req() req: AuthRequest,
-    @Param("id", new ParseUUIDPipe()) id: string,
-  ) {
+  @Patch("schedules/:id") async updateSchedule(@Req() req:AuthRequest,@Param("id",new ParseUUIDPipe()) id:string,@Body() raw:unknown) {
     writeAccess(req);
-    const r = await db.schedule.deleteMany({
-      where: { id, officeId: req.actor.officeId },
+    const d=D.parse(D.ScheduleDto,raw);
+    if(new Date(d.endsAt)<=new Date(d.startsAt)) throw new BadRequestException("종료 시간은 시작 시간 이후여야 합니다.");
+    return db.$transaction(async tx=> {
+      await tx.$queryRaw`SELECT id FROM "Schedule" WHERE id = ${id}::uuid FOR UPDATE`;
+      const before=await tx.schedule.findFirst({where:{id,officeId:req.actor.officeId}});
+      if(!before) throw new NotFoundException();
+      const assigneeId=d.assigneeId||before.assigneeId;
+      if(assigneeId!==before.assigneeId) master(req);
+      if(!(await tx.user.count({where:{id:assigneeId,officeId:req.actor.officeId}}))) throw new BadRequestException("같은 사무실 담당자를 선택하세요.");
+      const row=await tx.schedule.update({where:{id},data:{...d,assigneeId},include:{assignee:{select:{name:true}}}});
+      await audit(tx,req,"schedule",id,row.title,"UPDATE",before,row);
+      return row;
     });
-    if (!r.count) throw new NotFoundException();
-    return { ok: true };
+  }
+  @Delete("schedules/:id") async deleteSchedule(@Req() req:AuthRequest,@Param("id",new ParseUUIDPipe()) id:string) {
+    writeAccess(req);
+    return db.$transaction(async tx=> {
+      await tx.$queryRaw`SELECT id FROM "Schedule" WHERE id = ${id}::uuid FOR UPDATE`;
+      const before=await tx.schedule.findFirst({where:{id,officeId:req.actor.officeId}});
+      if(!before) throw new NotFoundException();
+      await tx.schedule.delete({where:{id}});
+      await audit(tx,req,"schedule",id,before.title,"DELETE",before,null);
+      return {ok:true};
+    });
   }
   @Post("tasks") createTask(@Req() req: AuthRequest, @Body() raw: unknown) {
     const d = D.parse(D.TaskDto, raw);
-    return db.task.create({
-      data: { ...d, officeId: req.actor.officeId, assigneeId: req.actor.id },
+    return db.$transaction(async tx=> {
+      const row=await tx.task.create({data:{...d,officeId:req.actor.officeId,assigneeId:req.actor.id}});
+      await audit(tx,req,"task",row.id,row.title,"CREATE",null,row);
+      return row;
     });
   }
   @Patch("tasks/:id") async task(
@@ -745,12 +876,14 @@ class ApiController {
     @Body() raw: unknown,
   ) {
     const d = D.parse(D.TaskUpdateDto, raw);
-    const r = await db.task.updateMany({
-      where: { id, officeId: req.actor.officeId, assigneeId: req.actor.id },
-      data: d,
+    return db.$transaction(async tx=> {
+      await tx.$queryRaw`SELECT id FROM "Task" WHERE id = ${id}::uuid FOR UPDATE`;
+      const before=await tx.task.findFirst({where:{id,officeId:req.actor.officeId,assigneeId:req.actor.id}});
+      if(!before) throw new NotFoundException();
+      const row=await tx.task.update({where:{id},data:d});
+      await audit(tx,req,"task",id,row.title,"UPDATE",before,row);
+      return {ok:true};
     });
-    if (!r.count) throw new NotFoundException();
-    return { ok: true };
   }
   @Get("contracts") contracts(@Req() req: AuthRequest) {
     return db.contract.findMany({
@@ -758,6 +891,7 @@ class ApiController {
       include: {
         property: true,
         customer: true,
+        assignee:{select:{name:true}},
         documents: { select: { id: true, originalName: true, size: true } },
         histories: true,
       },
@@ -773,6 +907,9 @@ class ApiController {
     const d = D.parse(D.ContractDto, raw);
     await property(req, d.propertyId);
     await customer(req, d.customerId);
+    const assigneeId=d.assigneeId||req.actor.id;
+    if(assigneeId!==req.actor.id) master(req);
+    await assignee(req.actor.officeId,assigneeId);
     return db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${d.propertyId}::uuid FOR UPDATE`;
       const p = await tx.property.findUniqueOrThrow({
@@ -783,6 +920,7 @@ class ApiController {
       const c = await tx.contract.create({
         data: {
           ...d,
+          assigneeId,
           insuranceLimit:
             p.dealType === "JEONSE"
               ? (d.insuranceLimit ?? p.insuranceLimit)
@@ -793,10 +931,9 @@ class ApiController {
           },
         },
       });
-      await tx.property.update({
-        where: { id: d.propertyId },
-        data: { status: "NEGOTIATING" },
-      });
+      const updatedProperty = await tx.property.update({where:{id:d.propertyId},data:{status:"NEGOTIATING"}});
+      await audit(tx,req,"property",p.id,p.title,"UPDATE",p,updatedProperty);
+      await audit(tx,req,"contract",c.id,p.title,"CREATE",null,c);
       return c;
     });
   }
@@ -812,7 +949,13 @@ class ApiController {
       throw new BadRequestException(
         "보증보험 한도는 전세 계약에서 입력하세요.",
       );
-    return db.contract.update({ where: { id }, data: d });
+    return db.$transaction(async tx=> {
+      await tx.$queryRaw`SELECT id FROM "Contract" WHERE id = ${id}::uuid FOR UPDATE`;
+      const before=await tx.contract.findUniqueOrThrow({where:{id}});
+      const result=await tx.contract.update({where:{id},data:d});
+      await audit(tx,req,"contract",id,row.property.title,"UPDATE",before,result);
+      return result;
+    });
   }
   @Get("contracts/:id") getContract(
     @Req() req: AuthRequest,
@@ -853,10 +996,9 @@ class ApiController {
         },
       });
       if (d.stage === "COMPLETED") {
-        await tx.property.update({
-          where: { id: c.propertyId },
-          data: { status: "COMPLETED" },
-        });
+        const before=await tx.property.findUniqueOrThrow({where:{id:c.propertyId}});
+        const after=await tx.property.update({where:{id:c.propertyId},data:{status:"COMPLETED"}});
+        await audit(tx,req,"property",before.id,before.title,"UPDATE",before,after);
         await tx.revenue.create({
           data: {
             officeId: req.actor.officeId,
@@ -865,6 +1007,8 @@ class ApiController {
           },
         });
       }
+      const p=await tx.property.findUniqueOrThrow({where:{id:c.propertyId}});
+      await audit(tx,req,"contract",id,p.title,"UPDATE",c,result);
       return result;
     });
   }
@@ -891,14 +1035,11 @@ class ApiController {
       dir = resolve(process.env.UPLOAD_DIR || "uploads");
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, storageKey), file.buffer, { flag: "wx" });
-    return db.document.create({
-      data: {
-        contractId: id,
-        storageKey,
-        originalName: file.originalname.slice(0, 255),
-        size: file.size,
-      },
-      select: { id: true, originalName: true, size: true },
+    return db.$transaction(async tx=> {
+      const doc=await tx.document.create({data:{contractId:id,storageKey,originalName:file.originalname.slice(0,255),size:file.size},select:{id:true,originalName:true,size:true}});
+      const c=await tx.contract.findUniqueOrThrow({where:{id},include:{property:true}});
+      await audit(tx,req,"contract",id,c.property.title,"UPLOAD",null,{originalName:doc.originalName,size:doc.size});
+      return doc;
     });
   }
   @Get("documents/:id") async download(
@@ -979,15 +1120,11 @@ class ApiController {
   ) {
     representative(req);
     const d = D.parse(D.MemberDto, raw);
-    return db.user.create({
-      data: {
-        name: d.name,
-        email: d.email.toLowerCase(),
-        role: d.role,
-        passwordHash: await hash(d.password, 12),
-        officeId: req.actor.officeId,
-      },
-      select: safeUser,
+    const passwordHash=await hash(d.password,12);
+    return db.$transaction(async tx=> {
+      const row=await tx.user.create({data:{name:d.name,email:d.email.toLowerCase(),role:d.role,passwordHash,officeId:req.actor.officeId},select:safeUser});
+      await audit(tx,req,"user",row.id,row.name,"CREATE",null,row);
+      return row;
     });
   }
   @Patch("office/users/:id") async role(
@@ -1009,7 +1146,9 @@ class ApiController {
         })) <= 1
       )
         throw new ConflictException("최소 한 명의 마스터가 필요합니다.");
-      return tx.user.update({ where: { id }, data: d, select: safeUser });
+      const row=await tx.user.update({where:{id},data:d,select:safeUser});
+      await audit(tx,req,"user",id,row.name,"UPDATE",u,row);
+      return row;
     });
   }
 }
@@ -1019,7 +1158,9 @@ class ApiController {
 })
 class AppModule {}
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { bodyParser: true });
+  const app = await NestFactory.create(AppModule, { bodyParser: false });
+  app.use(json({limit:"15mb"}));
+  app.use(urlencoded({extended:true,limit:"15mb"}));
   app.use(helmet());
   app.use(cookieParser());
   app.use(

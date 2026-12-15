@@ -47,6 +47,8 @@ enum ScheduleType {
   CONTRACT
   BALANCE
   EXPIRY
+  GENERAL
+  HOLIDAY
 }
 model Office {
   id String @id @default(uuid()) @db.Uuid
@@ -59,6 +61,7 @@ model Office {
   schedules Schedule[]
   tasks Task[]
   revenues Revenue[]
+  activities AuditLog[]
 }
 model User {
   id String @id @default(uuid()) @db.Uuid
@@ -73,6 +76,11 @@ model User {
   customers Customer[]
   schedules Schedule[]
   tasks Task[]
+  contracts Contract[]
+  favorites PropertyFavorite[]
+  baseSalary Decimal @default(0) @db.Decimal(18,0)
+  commissionRate Decimal @default(0) @db.Decimal(5,2)
+  deductionAmount Decimal @default(0) @db.Decimal(18,0)
   @@unique([officeId, id])
 }
 model Property {
@@ -111,6 +119,18 @@ model Property {
   deposit Decimal @default(0) @db.Decimal(18,0)
   monthlyRent Decimal @default(0) @db.Decimal(18,0)
   description String @default("")
+  approvalDate String?
+  premium Decimal @default(0) @db.Decimal(18,0)
+  parkingSpaces Int?
+  roomCount Int?
+  bathroomCount Int?
+  bathroomType String?
+  isIllegalBuilding Boolean?
+  buildingUse String @default("")
+  coBrokerage Boolean @default(false)
+  photos String[] @default([])
+  createdByName String @default("")
+  favorites PropertyFavorite[]
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
   contracts Contract[]
@@ -160,6 +180,8 @@ model Contract {
   property Property @relation(fields: [officeId, propertyId], references: [officeId, id])
   customerId String @db.Uuid
   customer Customer @relation(fields: [officeId, customerId], references: [officeId, id])
+  assigneeId String @db.Uuid
+  assignee User @relation(fields: [officeId, assigneeId], references: [officeId, id])
   stage ContractStage @default(PRELIMINARY)
   amount Decimal @db.Decimal(18,0)
   commission Decimal @db.Decimal(18,0)
@@ -174,6 +196,7 @@ model Contract {
   revenues Revenue[]
   @@unique([officeId, id])
   @@index([officeId, stage])
+  @@index([officeId, assigneeId])
 }
 model ContractHistory {
   id String @id @default(uuid()) @db.Uuid
@@ -227,4 +250,29 @@ model Revenue {
   amount Decimal @db.Decimal(18,0)
   receivedAt DateTime @default(now()) @db.Timestamptz(3)
   @@index([officeId, receivedAt])
+}
+model PropertyFavorite {
+  userId String @db.Uuid
+  user User @relation(fields: [officeId, userId], references: [officeId, id], onDelete: Cascade)
+  propertyId String @db.Uuid
+  property Property @relation(fields: [officeId, propertyId], references: [officeId, id], onDelete: Cascade)
+  officeId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@id([userId, propertyId])
+}
+model AuditLog {
+  id String @id @default(uuid()) @db.Uuid
+  officeId String @db.Uuid
+  office Office @relation(fields: [officeId], references: [id])
+  entityType String
+  entityId String @db.Uuid
+  entityTitle String
+  action String
+  actorId String @db.Uuid
+  actorName String
+  privateToUserId String? @db.Uuid
+  changes Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([officeId, createdAt])
+  @@index([officeId, entityType, entityId])
 }

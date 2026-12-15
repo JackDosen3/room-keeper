@@ -15,6 +15,8 @@ import {
   PanelLeftClose,
   House,
   HelpCircle,
+  UserRound,
+  History,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 export const navigation = [
@@ -25,6 +27,8 @@ export const navigation = [
   { id: "matching", name: "자동매칭", icon: Waypoints },
   { id: "calendar", name: "일정관리", icon: CalendarDays },
   { id: "contracts", name: "계약관리", icon: FileText },
+  { id: "personal", name: "내 업무 · 정산", icon: UserRound },
+  { id: "activity", name: "변경 이력", icon: History },
   { id: "tools", name: "업무도구", icon: Calculator },
   { id: "revenue", name: "매출관리", icon: ChartNoAxesCombined },
   { id: "office", name: "사무실 관리", icon: Settings2 },
@@ -86,7 +90,7 @@ export function Sidebar({
           WORKSPACE
         </div>
         <nav className="flex-1 space-y-1 overflow-y-auto px-3">
-          {navigation.map(({ id, name, icon: Icon }, i) => (
+          {navigation.map(({ id, name, icon: Icon }) => (
             <Link
               key={id}
               href={id ? `/${id}` : "/"}
@@ -97,7 +101,7 @@ export function Sidebar({
                 active === id
                   ? "bg-primary text-white shadow-md"
                   : "text-slate-300 hover:bg-white/10 hover:text-white",
-                i === 9 && "!mt-6 border-t border-slate-700",
+                id === "office" && "!mt-6 border-t border-slate-700",
               )}
             >
               <Icon size={19} strokeWidth={active === id ? 2.2 : 1.7} />

@@ -4,13 +4,16 @@ import dayGridPlugin from "@fullcalendar/daygrid";
 import interactionPlugin from "@fullcalendar/interaction";
 import listPlugin from "@fullcalendar/list";
 import koLocale from "@fullcalendar/core/locales/ko";
-import type { Schedule } from "@/lib/types";
+import { scheduleTypes, type Schedule } from "@/lib/types";
+
+import { calendarRange } from "@/lib/calendar-events";
+
 export default function Calendar({
   events,
   onSelect,
   onDate,
 }: {
-  events: Schedule[];
+  events: (Schedule & { assignee?: { name: string } })[];
   onSelect: (id: string) => void;
   onDate: (date: string) => void;
 }) {
@@ -26,17 +29,21 @@ export default function Calendar({
       }}
       height="auto"
       dayMaxEvents={3}
+      eventTimeFormat={{ hour: "2-digit", minute: "2-digit", hour12: false }}
       events={events.map((e) => ({
         id: e.id,
-        title: e.title,
-        start: e.startsAt,
-        end: e.endsAt,
+        title: `[${scheduleTypes[e.type] || e.type}] ${e.assignee?.name || "담당자 미등록"} · ${e.title}`,
+        ...calendarRange(e.type, e.startsAt, e.endsAt),
         backgroundColor:
           e.type === "BALANCE"
             ? "#bd8941"
             : e.type === "CONTRACT"
               ? "#6d77ba"
-              : "#16705b",
+              : e.type === "HOLIDAY"
+                ? "#be6170"
+                : e.type === "GENERAL"
+                  ? "#547b9d"
+                  : "#16705b",
         borderColor: "transparent",
       }))}
       dateClick={(info) => onDate(info.dateStr)}

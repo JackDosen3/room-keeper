@@ -38,7 +38,7 @@ async function main() {
     const propertyIds = new Map<string, string>(),
       customerIds = new Map<string, string>();
     for (const p of demo.properties) {
-      const { id, assignee, assigneeId, ...rest } = p;
+      const { id, assignee, assigneeId, isFavorite, ...rest } = p;
       const row = await tx.property.create({
         data: {
           ...rest,
@@ -47,6 +47,7 @@ async function main() {
           status: p.status as PropertyStatus,
           officeId: office.id,
           assigneeId: user.id,
+          createdByName:user.name,
         },
       });
       propertyIds.set(id, row.id);
@@ -70,6 +71,7 @@ async function main() {
         data: {
           officeId: office.id,
           propertyId: propertyIds.get(c.propertyId)!,
+          assigneeId: user.id,
           customerId: customerIds.get(c.customerId)!,
           amount: c.amount,
           commission: c.commission,
@@ -90,7 +92,7 @@ async function main() {
         });
     }
     for (const s of demo.schedules) {
-      const { id, ...rest } = s;
+      const { id, assignee, assigneeId, ...rest } = s;
       await tx.schedule.create({
         data: {
           ...rest,

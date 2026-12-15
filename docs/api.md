@@ -151,3 +151,26 @@ curl -b /tmp/room-cookies.txt \
 - `GET /office`, `POST /office/users`, `PATCH /office/users/:id`, `GET /revenues`: MASTER + 추가 인증 필수(미인증 403).
 - `POST /contracts`: `coBrokerage?`, `insuranceLimit?`를 추가합니다. 전세 계약의 한도를 생략하면 매물 값을 사용합니다.
 - `PATCH /contracts/:id`: `{coBrokerage?,insuranceLimit?}`. 본인 사무실의 계약만 수정하며 보증보험 한도는 전세에만 허용합니다.
+
+## 변경 이력·직원 업무 확장 (2026-12-15)
+
+- 매물 입력 추가: `approvalDate?: string|null` (YYYY-MM-DD), `premium?: number` (상가 외 0), `parkingSpaces?: number|null`, `buildingUse?: string`, `coBrokerage?: boolean`, `photos?: string[]` (JPEG/PNG/WebP base64 data URL, 최대 5장·각 약 2MB). `createdByName`은 서버가 생성하며 입력으로 변경할 수 없습니다.
+- `GET /properties?favorites=true&coBrokerage=true`: 본인 즐겨찾기/공동중개 필터. 매물 응답에 `isFavorite`, `assignee.name` 포함.
+- `PATCH /properties/:id/favorite`: `{favorite:boolean}`, 본인 즐겨찾기 등록·해제, 인턴도 가능.
+- `GET /activity?entityType=&entityId=&cursor=`: 사무실 내 변경 이력 최신순 200건 배열. 이전 응답 마지막 ID를 cursor로 전달하여 이전 기록 조회. `{id,entityType,entityId,entityTitle,action,actorName,changes:[{field,before,after}],createdAt}`. 급여·즐겨찾기 로그는 본인 것만 반환. 비밀번호 원문은 제외, 사진 변경은 장수로 표시.
+- `GET /office/members`: 담당 배정용 안전한 직원 정보 배열. 대표 추가 인증 없이 조회 가능하며 급여 조건·비밀번호는 제외.
+- `POST /schedules`, `PATCH /schedules/:id`: 동일 일정 DTO, `type`은 CONTRACT/MEETING/GENERAL/BALANCE/HOLIDAY. 응답에 `assigneeId`, `assignee.name` 포함. 다른 직원 배정은 MASTER만 가능. 이전 EXPIRY는 조회만 유지.
+- `POST /contracts`: `assigneeId?` 추가. 생략하면 작성자 본인이 담당자. 다른 직원 배정은 MASTER만 가능. 응답에 계약 담당자를 포함.
+- `GET /personal`: `{user:{id,name,baseSalary,commissionRate,deductionAmount},contracts:[],schedules:[]}`. 본인 담당 자료만 반환.
+- `PATCH /personal/settlement`: `{baseSalary,commissionRate,deductionAmount}`. 본인 조건만 수정(인턴 제외), 원 단위 금액은 0 이상 안전한 정수, 비율은 0~100%, 소수 둘째 자리까지.
+
+## 방·화장실·위반건축물 입력 추가
+
+`POST /properties`, `PATCH /properties/:id` 입력 및 매물 응답에 아래 선택 필드가 추가됩니다. 생략하면 기존 값을 보존하며, 명시적 `null`로 미확인 상태로 되돌릴 수 있습니다.
+
+- `roomCount?: number|null`: 방 개수, 0~100000 정수
+- `bathroomCount?: number|null`: 화장실 개수, 0~100000 정수
+- `bathroomType?: "SHARED"|"SEPARATE"|null`: 남녀공용·남녀구분
+- `isIllegalBuilding?: boolean|null`: 위반건축물 여부, `false`는 해당 없음
+
+매물 유형에 따른 제한은 없습니다. 신규/기존 매물에 임의의 0개나 위반 아님을 기본 적용하지 않습니다. 변경 내용은 기존 감사 로그에 함께 기록합니다.

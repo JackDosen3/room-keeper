@@ -1,5 +1,6 @@
 import {
   IsString,
+  ArrayMaxSize,
   IsEmail,
   MinLength,
   MaxLength,
@@ -113,7 +114,26 @@ export class PropertyDto {
   @IsOptional() @IsString() @MaxLength(100) commonPassword?: string;
   @IsOptional() @IsString() @MaxLength(100) unitPassword?: string;
   @IsOptional() @IsString() @MaxLength(10000) description?: string;
+  @IsOptional() @IsISO8601({ strict: true }) @Matches(/^\d{4}-\d{2}-\d{2}$/) approvalDate?: string | null;
+  @IsOptional() @IsInt() @Min(0) @Max(Number.MAX_SAFE_INTEGER) premium?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(100000) parkingSpaces?: number | null;
+  @IsOptional() @IsInt() @Min(0) @Max(100000) roomCount?: number | null;
+  @IsOptional() @IsInt() @Min(0) @Max(100000) bathroomCount?: number | null;
+  @IsOptional() @IsIn(["SHARED", "SEPARATE"]) bathroomType?: "SHARED" | "SEPARATE" | null;
+  @IsOptional() @IsBoolean() isIllegalBuilding?: boolean | null;
+  @IsOptional() @IsString() @MaxLength(100) buildingUse?: string;
+  @IsOptional() @IsBoolean() coBrokerage?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(5) @IsString({each:true}) @MaxLength(2800000, {each:true})
+  @Matches(/^(https:\/\/[^\s]+|data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*)$/, {each:true}) photos?: string[];
   @IsOptional() @IsUUID() assigneeId?: string;
+}
+export class FavoriteDto {
+  @IsBoolean() favorite!: boolean;
+}
+export class SettlementDto {
+  @IsInt() @Min(0) @Max(Number.MAX_SAFE_INTEGER) baseSalary!: number;
+  @IsNumber({maxDecimalPlaces:2}) @Min(0) @Max(100) commissionRate!: number;
+  @IsInt() @Min(0) @Max(Number.MAX_SAFE_INTEGER) deductionAmount!: number;
 }
 export class PropertyStatusDto {
   @IsEnum(PropertyStatus) status!: PropertyStatus;
@@ -149,6 +169,7 @@ export class NoteDto {
   @IsString() @MinLength(1) @MaxLength(10000) content!: string;
 }
 export class ContractDto {
+  @IsOptional() @IsUUID() assigneeId?: string;
   @IsUUID() propertyId!: string;
   @IsUUID() customerId!: string;
   @IsInt() @Min(0) @Max(Number.MAX_SAFE_INTEGER) amount!: number;
@@ -167,7 +188,7 @@ export class StageDto {
 }
 export class ScheduleDto {
   @IsString() @MinLength(1) @MaxLength(200) title!: string;
-  @IsEnum(ScheduleType) type!: ScheduleType;
+  @IsIn(["MEETING", "CONTRACT", "BALANCE", "GENERAL", "HOLIDAY"]) type!: ScheduleType;
   @IsISO8601() startsAt!: string;
   @IsISO8601() endsAt!: string;
   @IsOptional() @IsInt() @Min(0) @Max(10080) reminderMinutes?: number;

@@ -30,6 +30,18 @@ export type Property = {
   commonPassword?: string;
   unitPassword?: string;
   description?: string;
+  approvalDate?: string | null;
+  premium?: number | string;
+  parkingSpaces?: number | null;
+  roomCount?: number | null;
+  bathroomCount?: number | null;
+  bathroomType?: "SHARED" | "SEPARATE" | null;
+  isIllegalBuilding?: boolean | null;
+  buildingUse?: string;
+  coBrokerage?: boolean;
+  photos?: string[];
+  createdByName?: string;
+  isFavorite?: boolean;
   createdAt: string;
   assigneeId: string;
   assignee?: { name: string };
@@ -63,6 +75,8 @@ export type Schedule = {
   startsAt: string;
   endsAt: string;
   reminderMinutes: number;
+  assigneeId?: string;
+  assignee?: { name: string };
 };
 export type Task = { id: string; title: string; done: boolean; dueAt: string };
 export type User = {
@@ -84,6 +98,11 @@ export type Contract = {
   amount: string | number;
   commission: string | number;
   balanceAt?: string;
+  signedAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  assigneeId?: string;
+  assignee?: { name: string };
   coBrokerage?: boolean;
   insuranceLimit?: number | string;
   documents: { id: string; originalName: string; size: number }[];
@@ -121,10 +140,11 @@ export const customerTypes: Record<string, string> = {
   BUYER: "매수인",
 };
 export const scheduleTypes: Record<string, string> = {
-  MEETING: "미팅",
   CONTRACT: "계약",
+  MEETING: "미팅",
+  GENERAL: "일반 일정",
   BALANCE: "잔금",
-  EXPIRY: "만기",
+  HOLIDAY: "휴무",
 };
 export const roles: Record<string, string> = {
   MASTER: "마스터",
@@ -169,6 +189,43 @@ export const advertisingChannels: Record<string, string> = {
   DABANG: "다방",
   OTHER: "기타",
 };
+export const bathroomTypes: Record<string, string> = {
+  SHARED: "남녀공용",
+  SEPARATE: "남녀구분",
+};
+export const buildingUses = [
+  "단독주택",
+  "공동주택",
+  "제1종 근린생활시설",
+  "제2종 근린생활시설",
+  "문화 및 집회시설",
+  "종교시설",
+  "판매시설",
+  "운수시설",
+  "의료시설",
+  "교육연구시설",
+  "노유자시설",
+  "수련시설",
+  "운동시설",
+  "업무시설",
+  "숙박시설",
+  "위락시설",
+  "공장",
+  "창고시설",
+  "위험물 저장 및 처리시설",
+  "자동차 관련 시설",
+  "동물 및 식물 관련 시설",
+  "자원순환 관련 시설",
+  "교정시설",
+  "국방·군사시설",
+  "방송통신시설",
+  "발전시설",
+  "묘지 관련 시설",
+  "관광 휴게시설",
+  "장례시설",
+  "야영장 시설",
+  "기타",
+];
 export function parentRegion(region: string) {
   const parts = region.trim().split(/\s+/);
   const city = parts.findIndex((part) => /[시군]$/.test(part));
