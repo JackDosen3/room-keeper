@@ -1,0 +1,102 @@
+.editor {
+  @apply min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-8;
+  --label-width: 124px;
+  scroll-padding-block: 1rem;
+}
+
+.section {
+  @apply grid min-w-0 grid-cols-1 gap-3 border-b border-slate-200 py-5 last:border-b-0 sm:gap-3.5 sm:py-6;
+}
+
+.heading {
+  @apply mb-1 flex items-center gap-2 text-base font-bold text-slate-900;
+}
+
+.heading svg {
+  @apply text-primary;
+}
+
+.row {
+  @apply grid min-w-0 grid-cols-1 items-start gap-3 sm:gap-4;
+}
+
+.field {
+  @apply flex min-w-0 flex-col gap-1.5 text-sm font-medium text-slate-600;
+}
+
+.field > span:first-child {
+  @apply shrink-0;
+}
+
+.editor :is(input, select, textarea) {
+  @apply min-w-0 text-slate-900 disabled:bg-slate-50 disabled:text-slate-400;
+}
+
+.pair, .triple, .identity, .address, .contacts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.identity > :first-child, .address > :first-child,
+.triple > :last-child, .contacts > :nth-child(3) {
+  grid-column: 1 / -1;
+}
+
+.area {
+  @apply grid min-w-0 grid-cols-[1fr_auto_1fr] items-center gap-3;
+}
+
+@media (min-width: 640px) {
+  .identity, .address {
+    grid-template-columns: minmax(0, 2.4fr) repeat(2, minmax(0, 1fr));
+  }
+
+  .triple, .contacts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .row > :is(:first-child, :last-child) {
+    grid-column: auto;
+  }
+}
+
+@media (min-width: 840px) {
+  .editor {
+    --first-column: calc(50% + 48px);
+  }
+
+  .field {
+    @apply flex-row items-center gap-3;
+  }
+
+  .row > .field:first-child > span:first-child {
+    width: var(--label-width);
+  }
+
+  .single {
+    grid-template-columns: var(--first-column);
+  }
+
+  .pair {
+    grid-template-columns: var(--first-column) minmax(0, 1fr);
+  }
+
+  .triple {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 0.94fr);
+  }
+
+  .contacts {
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1.12fr) minmax(0, 0.86fr);
+  }
+
+  .identity {
+    grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  }
+
+  .address {
+    grid-template-columns: minmax(0, 1fr) 116px 128px;
+  }
+
+  .indented {
+    margin-left: calc(var(--label-width) + 0.75rem);
+  }
+}

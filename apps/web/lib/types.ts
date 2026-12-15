@@ -14,31 +14,36 @@ export type Property = {
   listedByTenant?: boolean;
   insuranceLimit?: number | string;
   advertisingChannels?: string[];
-  contractArea?: number | string;
-  floor?: number;
-  totalFloors?: number;
+  contractArea?: number | string | null;
+  floor?: number | null;
+  totalFloors?: number | null;
   price: number | string;
   deposit: number | string;
   monthlyRent: number | string;
+  vatType?: keyof typeof vatTypes | null;
   managementFee?: number | string;
   direction?: string;
   landlordName?: string;
   landlordPhone?: string;
+  landlordCarrier?: string;
   tenantName?: string;
   tenantPhone?: string;
   expiryDate?: string;
   commonPassword?: string;
   unitPassword?: string;
+  specialNotes?: string;
   description?: string;
   approvalDate?: string | null;
   premium?: number | string;
   parkingSpaces?: number | null;
+  parkingAvailable?: boolean | null;
   roomCount?: number | null;
   bathroomCount?: number | null;
   bathroomType?: "SHARED" | "SEPARATE" | null;
   isIllegalBuilding?: boolean | null;
   buildingUse?: string;
   coBrokerage?: boolean;
+  coBrokerageNotes?: string;
   photos?: string[];
   createdByName?: string;
   isFavorite?: boolean;
@@ -193,6 +198,16 @@ export const bathroomTypes: Record<string, string> = {
   SHARED: "남녀공용",
   SEPARATE: "남녀구분",
 };
+export const vatTypes = {
+  INCLUDED: "포함",
+  SEPARATE: "별도",
+  NONE: "해당 없음",
+};
+export function parkingAvailability(p?: Property | null) {
+  if (p?.parkingAvailable !== undefined) return p.parkingAvailable;
+  // Older demo listings only recorded a count.
+  return p?.parkingSpaces == null ? null : p.parkingSpaces > 0;
+}
 export const buildingUses = [
   "단독주택",
   "공동주택",

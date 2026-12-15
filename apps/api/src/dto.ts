@@ -15,6 +15,7 @@ import {
   IsISO8601,
   IsBoolean,
   IsIn,
+  ValidateIf,
   Matches,
   validateSync,
 } from "class-validator";
@@ -63,8 +64,8 @@ export class PropertyDto {
   @IsOptional() @IsNumber() @Min(-90) @Max(90) latitude?: number;
   @IsOptional() @IsNumber() @Min(-180) @Max(180) longitude?: number;
   @IsNumber() @Min(0.01) @Max(9999999999) area!: number;
-  @IsOptional() @IsInt() @Min(-20) @Max(200) floor?: number;
-  @IsOptional() @IsInt() @Min(1) @Max(200) totalFloors?: number;
+  @IsOptional() @IsInt() @Min(-20) @Max(200) floor?: number | null;
+  @IsOptional() @IsInt() @Min(1) @Max(200) totalFloors?: number | null;
   @IsOptional() @IsInt() @Min(0) @Max(Number.MAX_SAFE_INTEGER) price?: number;
   @IsOptional() @IsInt() @Min(0) @Max(Number.MAX_SAFE_INTEGER) deposit?: number;
   @IsOptional()
@@ -72,7 +73,9 @@ export class PropertyDto {
   @Min(0)
   @Max(Number.MAX_SAFE_INTEGER)
   monthlyRent?: number;
-  @IsOptional() @IsNumber() @Min(0.01) @Max(9999999999) contractArea?: number;
+  @IsOptional() @IsIn(["INCLUDED", "SEPARATE", "NONE"])
+  vatType?: "INCLUDED" | "SEPARATE" | "NONE" | null;
+  @IsOptional() @IsNumber() @Min(0.01) @Max(9999999999) contractArea?: number | null;
   @IsOptional()
   @IsInt()
   @Min(0)
@@ -93,6 +96,8 @@ export class PropertyDto {
   direction?: string;
   @IsOptional() @IsString() @MaxLength(100) landlordName?: string;
   @IsOptional() @IsString() @MaxLength(30) landlordPhone?: string;
+  @ValidateIf((_, value) => value !== undefined) @IsString() @MaxLength(50)
+  landlordCarrier?: string;
   @IsOptional() @IsString() @MaxLength(100) tenantName?: string;
   @IsOptional() @IsString() @MaxLength(30) tenantPhone?: string;
   @IsOptional()
@@ -113,9 +118,12 @@ export class PropertyDto {
   advertisingChannels?: string[];
   @IsOptional() @IsString() @MaxLength(100) commonPassword?: string;
   @IsOptional() @IsString() @MaxLength(100) unitPassword?: string;
+  @ValidateIf((_, value) => value !== undefined) @IsString() @MaxLength(2000)
+  specialNotes?: string;
   @IsOptional() @IsString() @MaxLength(10000) description?: string;
   @IsOptional() @IsISO8601({ strict: true }) @Matches(/^\d{4}-\d{2}-\d{2}$/) approvalDate?: string | null;
   @IsOptional() @IsInt() @Min(0) @Max(Number.MAX_SAFE_INTEGER) premium?: number;
+  @IsOptional() @IsBoolean() parkingAvailable?: boolean | null;
   @IsOptional() @IsInt() @Min(0) @Max(100000) parkingSpaces?: number | null;
   @IsOptional() @IsInt() @Min(0) @Max(100000) roomCount?: number | null;
   @IsOptional() @IsInt() @Min(0) @Max(100000) bathroomCount?: number | null;
@@ -123,6 +131,8 @@ export class PropertyDto {
   @IsOptional() @IsBoolean() isIllegalBuilding?: boolean | null;
   @IsOptional() @IsString() @MaxLength(100) buildingUse?: string;
   @IsOptional() @IsBoolean() coBrokerage?: boolean;
+  @ValidateIf((_, value) => value !== undefined) @IsString() @MaxLength(1000)
+  coBrokerageNotes?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(5) @IsString({each:true}) @MaxLength(2800000, {each:true})
   @Matches(/^(https:\/\/[^\s]+|data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*)$/, {each:true}) photos?: string[];
   @IsOptional() @IsUUID() assigneeId?: string;

@@ -390,3 +390,18 @@ ALTER TABLE "Property"
   ADD CONSTRAINT "Property_roomCount_range" CHECK ("roomCount" IS NULL OR "roomCount" BETWEEN 0 AND 100000),
   ADD CONSTRAINT "Property_bathroomCount_range" CHECK ("bathroomCount" IS NULL OR "bathroomCount" BETWEEN 0 AND 100000),
   ADD CONSTRAINT "Property_bathroomType_allowed" CHECK ("bathroomType" IS NULL OR "bathroomType" IN ('SHARED', 'SEPARATE'));
+
+-- 2026-12-15 property listing details
+ALTER TABLE "Property"
+  ADD COLUMN "vatType" TEXT,
+  ADD COLUMN "parkingAvailable" BOOLEAN,
+  ADD COLUMN "landlordCarrier" VARCHAR(50) NOT NULL DEFAULT '',
+  ADD COLUMN "specialNotes" VARCHAR(2000) NOT NULL DEFAULT '',
+  ADD COLUMN "coBrokerageNotes" VARCHAR(1000) NOT NULL DEFAULT '',
+  ADD CONSTRAINT "Property_vatType_allowed"
+    CHECK ("vatType" IN ('INCLUDED', 'SEPARATE', 'NONE'));
+
+-- Leave availability unknown when the original listing had no parking count.
+UPDATE "Property"
+SET "parkingAvailable" = ("parkingSpaces" > 0)
+WHERE "parkingSpaces" IS NOT NULL;

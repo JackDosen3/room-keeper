@@ -174,3 +174,17 @@ curl -b /tmp/room-cookies.txt \
 - `isIllegalBuilding?: boolean|null`: 위반건축물 여부, `false`는 해당 없음
 
 매물 유형에 따른 제한은 없습니다. 신규/기존 매물에 임의의 0개나 위반 아님을 기본 적용하지 않습니다. 변경 내용은 기존 감사 로그에 함께 기록합니다.
+
+## 매물 거래 조건과 내부 메모
+
+`POST /properties`와 `PATCH /properties/:id`에서 다음 선택 필드를 받습니다. 수정할 때 해당 필드를 생략하면 기존 값이 유지됩니다.
+
+| 필드 | 입력값 | 의미 |
+| --- | --- | --- |
+| `vatType` | `INCLUDED`, `SEPARATE`, `NONE`, `null` | 부가세 포함, 별도, 해당 없음, 미확인 |
+| `parkingAvailable` | `true`, `false`, `null` | 주차 가능, 불가, 미확인. 대수는 `parkingSpaces`로 전달 |
+| `landlordCarrier` | 문자열, 최대 50자 | 임대인 통신사 |
+| `specialNotes` | 문자열, 최대 2,000자 | 사무실 내부용 특이사항 |
+| `coBrokerageNotes` | 문자열, 최대 1,000자 | 공동중개 부동산 이름과 특이사항. 공동중개 여부는 `coBrokerage`로 전달 |
+
+문자열 세 필드는 빈 문자열로 지울 수 있습니다. 동과 호수는 `101동 1203호`처럼 `detailAddress`에 합쳐서 전달합니다. 계약면적(`contractArea`)과 전용면적(`area`)의 API 단위는 m²입니다. 평으로 입력한 값은 웹에서 m²로 환산합니다.

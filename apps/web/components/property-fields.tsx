@@ -1,8 +1,12 @@
 "use client";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Button } from "./ui/button";
 import { MoneyInput } from "./money-input";
-import { Trash2 } from "lucide-react";
+import { ArrowLeftRight, Camera, Contact, House, ImagePlus, KeyRound, Megaphone, Search, Trash2, Wallet } from "lucide-react";
+import { formatDetailAddress, splitDetailAddress } from "@/lib/property-address";
+import { convertArea } from "@/lib/property-area";
+import { cn } from "@/lib/utils";
+import styles from "./property-fields.module.css";
 import {
   advertisingChannels,
   bathroomTypes,
@@ -10,6 +14,8 @@ import {
   categories,
   dealTypes,
   directions,
+  parkingAvailability,
+  vatTypes,
   type Property,
 } from "@/lib/types";
 
@@ -54,6 +60,67 @@ function loadPostcode() {
     });
   return postcodeLoading;
 }
+function Row({ layout = "single", children }: {
+  layout?: "single" | "pair" | "triple" | "identity" | "address" | "contacts" | "full";
+  children: ReactNode;
+}) {
+  return <div className={cn(styles.row, layout !== "full" && styles[layout])}>{children}</div>;
+}
+
+function AreaRow({ name, label, initial }: {
+  name: "area" | "contractArea";
+  label: string;
+  initial?: string | number | null;
+}) {
+  const [meters, setMeters] = useState(String(initial ?? ""));
+  const [pyeong, setPyeong] = useState(() => convertArea(meters, "m2"));
+  return (
+    <Row layout="full">
+      <div className={styles.field}>
+        <span>{label}</span>
+        <div className={cn(styles.area, "w-full")}>
+          <label className="relative min-w-0">
+            <input
+              aria-label={label + " (m²)"}
+              name={name}
+              type="number"
+              inputMode="decimal"
+              className="input pr-12"
+              required={name === "area"}
+              min="0.01"
+              max="9999999999"
+              step="0.01"
+              value={meters}
+              onChange={(e) => {
+                setMeters(e.target.value);
+                setPyeong(convertArea(e.target.value, "m2"));
+              }}
+            />
+            <span className="pointer-events-none absolute right-3 top-2.5 text-slate-500">m²</span>
+          </label>
+          <ArrowLeftRight size={15} className="text-slate-400" aria-hidden />
+          <label className="relative min-w-0">
+            <input
+              aria-label={label + " (평)"}
+              className="input pr-10"
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="0.01"
+              value={pyeong}
+              onChange={(e) => {
+                setPyeong(e.target.value);
+                setMeters(convertArea(e.target.value, "pyeong"));
+              }}
+            />
+            <span className="pointer-events-none absolute right-3 top-2.5 text-slate-500">평</span>
+          </label>
+        </div>
+      </div>
+    </Row>
+  );
+}
+
 export function PropertyFields({
   initial,
   properties,
@@ -72,6 +139,14 @@ export function PropertyFields({
   const [photoError, setPhotoError] = useState("");
   const [dealType, setDealType] = useState(initial?.dealType || "SALE");
   const [address, setAddress] = useState(initial?.address || "");
+  const originalDetail = splitDetailAddress(initial?.detailAddress);
+  const [building, setBuilding] = useState(originalDetail.building);
+  const [unit, setUnit] = useState(originalDetail.unit);
+  const detailAddress = building === originalDetail.building && unit === originalDetail.unit
+    ? initial?.detailAddress ?? ""
+    : formatDetailAddress(building, unit);
+  const [parking, setParking] = useState(String(parkingAvailability(initial) ?? ""));
+  const [spaces, setSpaces] = useState(String(initial?.parkingSpaces ?? ""));
   const [region, setRegion] = useState(initial?.region || "");
   const [buildingKey, setBuildingKey] = useState(
     initial?.buildingKey || initial?.address || "",
@@ -182,11 +257,10 @@ export function PropertyFields({
     required = false,
     min?: string,
   ) => (
-    <label key={name} className="field">
-      {label}
+    <label key={name} className={styles.field}>
+      <span>{label}</span>
       {["price", "deposit", "monthlyRent", "managementFee", "premium", "insuranceLimit"].includes(name) ? (
         <MoneyInput
-          key={name}
           name={name}
           required={required}
           defaultValue={initial?.[name] == null ? undefined : String(initial[name])}
@@ -198,137 +272,164 @@ export function PropertyFields({
           type={type}
           required={required}
           min={min}
-          max={["roomCount", "bathroomCount", "parkingSpaces"].includes(name) ? 100000 : undefined}
-          step={
-            type === "number"
-              ? ["area", "contractArea"].includes(name)
-                ? "0.01"
-                : "1"
-              : undefined
-          }
-          defaultValue={
-            initial?.[name] == null ? undefined : String(initial[name])
-          }
+          max={type === "number" ? (name === "floor" || name === "totalFloors" ? 200 : 100000) : undefined}
+          minLength={name === "title" ? 2 : undefined}
+          maxLength={name === "title" ? 160 : type === "tel" ? 30 : type === "text" ? 100 : undefined}
+          autoComplete={name === "unitPassword" ? "off" : undefined}
+          defaultValue={initial?.[name] == null ? undefined : String(initial[name])}
         />
       )}
     </label>
   );
+  const hasRent = dealType !== "SALE" && dealType !== "JEONSE";
   return (
-    <>
-      <input
-        type="hidden"
-        name="buildingLookupPending"
-        value={String(lookupBusy)}
-      />
+    <div className={styles.editor}>
+      <input type="hidden" name="buildingLookupPending" value={String(lookupBusy)} />
       <input type="hidden" name="photos" value={JSON.stringify(photos)} />
       <input type="hidden" name="photosReadPending" value={String(photosReadPending)} />
-      {field("title", "매물명", "text", true)}
-      <div className="grid grid-cols-2 gap-4">
-        <label className="field">
-          매물 유형
-          <select
-            aria-label="매물 유형"
-            name="category"
-            className="input"
-            value={category}
-            onChange={(event) => setCategory(event.target.value)}
-          >
-            {Object.entries(categories).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          거래 유형
-          <select
-            aria-label="거래 유형"
-            name="dealType"
-            className="input"
-            value={dealType}
-            onChange={(e) => setDealType(e.target.value)}
-          >
-            {Object.entries(dealTypes).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <label className="field">
-        소재지
-        <div className="flex gap-2">
-          <input
-            aria-label="소재지"
-            name="address"
-            className="input"
-            value={address}
-            readOnly
-            required
-            placeholder="주소 검색으로 도로명·지번 선택"
-          />
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => void searchAddress()}
-          >
-            주소 검색
-          </Button>
-        </div>
-      </label>
-      <div hidden={!searching} className="rounded-lg border p-2">
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => setSearching(false)}
-        >
-          검색 닫기
-        </Button>
-        <div ref={searchContainer} className="min-h-[420px]" />
-      </div>
-      {searchError && (
-        <p role="alert" className="text-sm text-red-600">
-          {searchError}
-        </p>
-      )}
       <input type="hidden" name="region" value={region} />
       <input type="hidden" name="buildingKey" value={buildingKey} />
-      {region && <p className="text-sm text-primary">지역: {region}</p>}
-      {field("detailAddress", "동·층·호 등 상세주소")}
-      <div className="grid grid-cols-2 gap-4">
-        <label className="field">
-          건축물 용도
-          <select name="buildingUse" className="input" defaultValue={initial?.buildingUse || ""}>
-            <option value="">미확인</option>
-            {initial?.buildingUse && !buildingUses.includes(initial.buildingUse) && <option value={initial.buildingUse}>{initial.buildingUse}</option>}
-            {buildingUses.map((use) => <option key={use} value={use}>{use}</option>)}
-          </select>
-        </label>
-        {field("approvalDate", "사용승인일", "date")}
-        {field("parkingSpaces", "주차 가능 대수", "number", false, "0")}
-        {category === "RETAIL" && field("premium", "권리금 (원)", "number", false, "0")}
-      </div>
-      <fieldset className="rounded-lg border border-slate-200 p-4">
-        <legend className="px-1 font-semibold">방 · 화장실 및 건축물 정보</legend>
-        <div className="grid grid-cols-2 gap-4">
-          {field("roomCount", "방 개수", "number", false, "0")}
-          <label className="field">
-            위반건축물 여부
+      <input type="hidden" name="detailAddress" value={detailAddress} />
+
+      <section className={styles.section} aria-label="매물 기본 정보">
+        <Row layout="identity">
+          {field("title", "매물명", "text", true)}
+          <label className={styles.field}>
+            <span>매물 유형</span>
             <select
-              name="isIllegalBuilding"
+              name="category"
               className="input"
-              defaultValue={initial?.isIllegalBuilding == null ? "" : String(initial.isIllegalBuilding)}
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
             >
-              <option value="">미확인</option>
-              <option value="false">해당 없음</option>
-              <option value="true">위반건축물</option>
+              {Object.entries(categories).map(([key, label]) => (
+                <option key={key} value={key}>{label}</option>
+              ))}
             </select>
           </label>
+          <label className={styles.field}>
+            <span>거래 유형</span>
+            <select
+              name="dealType"
+              className="input"
+              value={dealType}
+              onChange={(event) => setDealType(event.target.value)}
+            >
+              {Object.entries(dealTypes).map(([key, label]) => (
+                <option key={key} value={key}>{label}</option>
+              ))}
+            </select>
+          </label>
+        </Row>
+        <Row layout="address">
+          <div className={styles.field}>
+            <span><label htmlFor="property-address">소재지</label></span>
+            <div className="flex w-full min-w-0 gap-2">
+              <input
+                id="property-address"
+                name="address"
+                className="input"
+                value={address}
+                title={address}
+                readOnly
+                placeholder="도로명·지번 주소"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                className="shrink-0 gap-1.5 px-3 text-primary"
+                onClick={() => void searchAddress()}
+              >
+                <Search size={15} className="hidden sm:block" /> 주소 검색
+              </Button>
+            </div>
+          </div>
+          <label className={styles.field}>
+            <span>동</span>
+            <input
+              className="input"
+              name="building"
+              value={building}
+              maxLength={200}
+              placeholder="101"
+              onChange={(event) => setBuilding(event.target.value)}
+            />
+          </label>
+          <label className={styles.field}>
+            <span>호수</span>
+            <input
+              className="input"
+              name="unit"
+              value={unit}
+              maxLength={200}
+              placeholder="1203"
+              onChange={(event) => setUnit(event.target.value)}
+            />
+          </label>
+        </Row>
+        <div hidden={!searching} className="rounded-lg border p-2">
+          <Button type="button" variant="ghost" onClick={() => setSearching(false)}>
+            검색 닫기
+          </Button>
+          <div ref={searchContainer} className="min-h-[420px]" />
+        </div>
+        {searchError && <p role="alert" className="text-sm text-red-600">{searchError}</p>}
+        <Row>
+          <label className={styles.field}>
+            <span>건축물 용도</span>
+            <select name="buildingUse" className="input" defaultValue={initial?.buildingUse || ""}>
+              <option value="">미확인</option>
+              {initial?.buildingUse && !buildingUses.includes(initial.buildingUse) && (
+                <option value={initial.buildingUse}>{initial.buildingUse}</option>
+              )}
+              {buildingUses.map((use) => <option key={use} value={use}>{use}</option>)}
+            </select>
+          </label>
+        </Row>
+      </section>
+
+      <section className={styles.section} aria-labelledby="property-deal">
+        <h3 id="property-deal" className={styles.heading}><Wallet size={18} />거래 조건 및 면적</h3>
+        <Row layout={hasRent ? "triple" : "pair"}>
+          {dealType === "SALE"
+            ? field("price", "매매가 (원)", "number", true)
+            : field("deposit", "보증금 (원)", "number", true)}
+          {hasRent && field(
+            "monthlyRent",
+            dealType === "YEARLY" ? "연세 (원)" : dealType === "SHORT_TERM" ? "단기 월세 (원)" : "월세 (원)",
+            "number",
+            true,
+          )}
+          <label className={styles.field}>
+            <span>부가세 여부</span>
+            <select name="vatType" className="input" defaultValue={initial?.vatType || ""}>
+              <option value="">미확인</option>
+              {Object.entries(vatTypes).map(([key, label]) => (
+                <option key={key} value={key}>{label}</option>
+              ))}
+            </select>
+          </label>
+        </Row>
+        {dealType === "JEONSE" && (
+          <Row>{field("insuranceLimit", "보증보험 한도 (원)", "number")}</Row>
+        )}
+        <AreaRow name="contractArea" label="계약면적" initial={initial?.contractArea} />
+        <AreaRow name="area" label="전용면적" initial={initial?.area} />
+        <Row layout="pair">
+          {field("floor", "해당 층", "number", false, "-20")}
+          {field("totalFloors", "총층", "number", false, "1")}
+        </Row>
+        {category === "RETAIL" && <Row>{field("premium", "권리금 (원)", "number")}</Row>}
+        <Row>{field("managementFee", "월 관리비 (원)", "number")}</Row>
+      </section>
+
+      <section className={styles.section} aria-labelledby="property-building">
+        <h3 id="property-building" className={styles.heading}><House size={18} />구조 및 시설</h3>
+        <Row layout="triple">
+          {field("roomCount", "방 개수", "number", false, "0")}
           {field("bathroomCount", "화장실 개수", "number", false, "0")}
-          <label className="field">
-            화장실 남녀 구분
+          <label className={styles.field}>
+            <span>남녀 구분</span>
             <select name="bathroomType" className="input" defaultValue={initial?.bathroomType || ""}>
               <option value="">미확인</option>
               {Object.entries(bathroomTypes).map(([key, label]) => (
@@ -336,153 +437,245 @@ export function PropertyFields({
               ))}
             </select>
           </label>
-        </div>
-      </fieldset>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" name="coBrokerage" defaultChecked={initial?.coBrokerage || false} />
-        공동중개 매물
-      </label>
-      <div className="grid grid-cols-2 gap-4">
-        {field("area", "전용면적 (m²)", "number", true, "0.01")}
-        {field("contractArea", "계약면적 (m²)", "number", false, "0.01")}
-        {field("floor", "해당 층", "number", false, "-20")}
-        {field("totalFloors", "전체 층수", "number", false, "1")}
-        {dealType === "SALE" ? (
-          field("price", "매매가 (원)", "number", true, "0")
-        ) : (
-          <>
-            {field("deposit", "보증금 (원)", "number", true, "0")}
-            {dealType !== "JEONSE" &&
-              field(
-                "monthlyRent",
-                dealType === "YEARLY"
-                  ? "연세 · 연간 임대료 (원)"
-                  : dealType === "SHORT_TERM"
-                    ? "단기 월 임대료 (원)"
-                    : "월세 (원)",
-                "number",
-                true,
-                "0",
-              )}
-          </>
-        )}
-        {field("managementFee", "월 관리비 (원)", "number", false, "0")}
-        <label className="field">
-          방향
-          <select
-            aria-label="방향"
-            name="direction"
-            className="input"
-            defaultValue={initial?.direction || ""}
-          >
-            <option value="">미확인</option>
-            {Object.entries(directions).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
+        </Row>
+        <Row>
+          <label className={styles.field}>
+            <span>방향</span>
+            <select name="direction" className="input" defaultValue={initial?.direction || ""}>
+              <option value="">미확인</option>
+              {Object.entries(directions).map(([key, label]) => (
+                <option key={key} value={key}>{label}</option>
+              ))}
+            </select>
+          </label>
+        </Row>
+        <Row layout="pair">
+          <label className={styles.field}>
+            <span>주차</span>
+            <select
+              className="input"
+              name="parkingAvailable"
+              value={parking}
+              onChange={(event) => {
+                const status = event.target.value;
+                setParking(status);
+                if (status === "false") setSpaces("0");
+                else if (!status || spaces === "0") setSpaces("");
+              }}
+            >
+              <option value="">미확인</option>
+              <option value="true">가능</option>
+              <option value="false">불가</option>
+            </select>
+          </label>
+          <label className={styles.field}>
+            <span>주차 대수</span>
+            <input
+              name="parkingSpaces"
+              type="number"
+              min="0"
+              max="100000"
+              className="input"
+              value={spaces}
+              onChange={(event) => {
+                const count = event.target.value;
+                setSpaces(count);
+                if (count) setParking(String(Number(count) > 0));
+              }}
+            />
+          </label>
+        </Row>
+        <Row>{field("approvalDate", "사용승인일", "date")}</Row>
+        <Row>
+          <label className={styles.field}>
+            <span>위반건축물 여부</span>
+            <select
+              name="isIllegalBuilding"
+              className="input"
+              defaultValue={String(initial?.isIllegalBuilding ?? "")}
+            >
+              <option value="">미확인</option>
+              <option value="false">해당 없음</option>
+              <option value="true">위반건축물</option>
+            </select>
+          </label>
+        </Row>
+      </section>
+
+      <section className={styles.section} aria-labelledby="property-photos">
+        <h3 id="property-photos" className={styles.heading}>
+          <Camera size={18} />매물 사진
+          <span className="text-sm font-medium text-slate-500">{photos.length}/5</span>
+        </h3>
+        {photos.length > 0 && (
+          <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
+            {photos.map((photo, index) => (
+              <div key={index + photo.slice(-20)} className="overflow-hidden rounded-lg border border-slate-200">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={photo} alt={`등록 사진 ${index + 1}`} className="aspect-square w-full object-cover" />
+                <button
+                  type="button"
+                  className="flex w-full items-center justify-center gap-1 py-2 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                  disabled={photosReadPending}
+                  onClick={() => setPhotos((current) => current.filter((_, i) => i !== index))}
+                  aria-label={`사진 ${index + 1} 삭제`}
+                >
+                  <Trash2 size={13} /> 삭제
+                </button>
+              </div>
             ))}
-          </select>
-        </label>
-        {dealType === "JEONSE" &&
-          field(
-            "insuranceLimit",
-            "보증보험 한도금액 (원)",
-            "number",
-            false,
-            "0",
-          )}
-      </div>
-      <fieldset disabled={lookupBusy} className="grid grid-cols-2 gap-4">
-        <label className="field">
-          공동현관 비밀번호
-          <input
-            type="text"
-            autoComplete="off"
-            name="commonPassword"
-            className="input"
-            value={commonPassword}
-            onChange={(e) => setCommonPassword(e.target.value)}
-          />
-        </label>
-        {field("unitPassword", "세대 비밀번호")}
-      </fieldset>
-      <p className="text-sm text-slate-500">
-        {lookupBusy
-          ? "같은 건물의 비밀번호 확인 중…"
-          : "공동현관 비밀번호를 변경하면 같은 사무실의 동일 건물 매물에 함께 반영됩니다."}
-      </p>
-      <fieldset className="space-y-4 rounded-lg border border-slate-200 p-4">
-        <legend className="px-1 font-semibold">임대인 · 임차인 정보</legend>
-        <div className="grid grid-cols-2 gap-4">
-          {field("landlordName", "임대인 성함")}
-          {field("landlordPhone", "임대인 연락처", "tel")}
-          {field("tenantName", "임차인 성함")}
-          {field("tenantPhone", "임차인 연락처", "tel")}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4">
+          <label className={cn(
+            "inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 focus-within:ring-2 focus-within:ring-primary",
+            photosReadPending || photos.length >= 5 ? "opacity-50" : "cursor-pointer hover:border-primary hover:text-primary",
+          )}>
+            <ImagePlus size={16} /> 사진 추가
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              multiple
+              disabled={photosReadPending || photos.length >= 5}
+              className="sr-only"
+              onChange={(event) => { void addPhotos(event.target.files); event.target.value = ""; }}
+            />
+          </label>
+          <p className="break-keep text-xs leading-5 text-slate-500">
+            JPG, PNG, WebP · 장당 2MB 이하 · 첫 번째 사진이 대표 사진으로 표시됩니다.
+          </p>
         </div>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            name="listedByTenant"
-            checked={tenant}
-            onChange={(e) => setTenant(e.target.checked)}
-          />
-          임차인이 내놓는 매물 · 중도 퇴실
-        </label>
-        <label className="field">
-          임대차 만기 날짜
-          <input
-            type="date"
-            name="expiryDate"
-            className="input disabled:bg-slate-100"
-            disabled={!tenant}
-            required={tenant}
-            defaultValue={initial?.expiryDate || ""}
-          />
-        </label>
-      </fieldset>
-      <fieldset className="space-y-3">
-        <legend className="mb-2 font-semibold">광고 중인 매체</legend>
-        <div className="flex flex-wrap gap-4">
-          {Object.entries(advertisingChannels).map(([key, label]) => (
-            <label key={key} className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                name="advertisingChannels"
-                value={key}
-                defaultChecked={initial?.advertisingChannels?.includes(key)}
-              />
-              {label}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      <label className="field">
-        매물 설명
-        <textarea
-          className="input h-24 py-3"
-          name="description"
-          defaultValue={initial?.description}
-        />
-      </label>
-      <fieldset className="space-y-3 rounded-lg border border-slate-200 p-4">
-        <legend className="px-1 font-semibold">매물 사진 ({photos.length}/5)</legend>
-        <p className="text-xs text-slate-500">JPG, PNG, WebP · 장당 2MB 이하 · 첫 번째 사진이 대표 사진으로 표시됩니다.</p>
-        {photos.length > 0 && <div className="grid grid-cols-3 gap-3">
-          {photos.map((photo, index) => <div key={`${index}-${photo.slice(-20)}`} className="overflow-hidden rounded-lg border border-slate-200">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={photo} alt={`등록 사진 ${index + 1}`} className="aspect-square w-full object-cover" />
-            <button type="button" className="flex w-full items-center justify-center gap-1 py-2 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-50" disabled={photosReadPending} onClick={() => setPhotos((current) => current.filter((_, i) => i !== index))} aria-label={`사진 ${index + 1} 삭제`}>
-              <Trash2 size={13} /> 삭제
-            </button>
-          </div>)}
-        </div>}
-        <label className="field">
-          사진 추가
-          <input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={photosReadPending || photos.length >= 5} className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2" onChange={(event) => { void addPhotos(event.target.files); event.target.value = ""; }} />
-        </label>
         {photosReadPending && <p role="status" className="text-xs text-slate-500">사진을 불러오는 중…</p>}
         {photoError && <p role="alert" className="text-sm text-red-600">{photoError}</p>}
+      </section>
+
+      <fieldset disabled={lookupBusy} className={styles.section} aria-labelledby="property-access">
+        <h3 id="property-access" className={styles.heading}><KeyRound size={18} />출입 정보</h3>
+        <Row>
+          <label className={styles.field}>
+            <span>공동현관 비밀번호</span>
+            <input
+              type="text"
+              autoComplete="off"
+              name="commonPassword"
+              className="input"
+              maxLength={100}
+              value={commonPassword}
+              onChange={(event) => setCommonPassword(event.target.value)}
+            />
+          </label>
+        </Row>
+        <p className={cn(styles.indented, "-mt-1 text-xs leading-5 text-slate-500")}>
+          {lookupBusy
+            ? "같은 건물의 비밀번호 확인 중…"
+            : "변경하면 같은 사무실에서 관리하는 동일 건물의 매물에 함께 반영됩니다."}
+        </p>
+        <Row>{field("unitPassword", "세대 비밀번호")}</Row>
       </fieldset>
-    </>
+
+      <section className={styles.section} aria-labelledby="property-contacts">
+        <h3 id="property-contacts" className={styles.heading}><Contact size={18} />임대인 · 임차인 정보</h3>
+        <Row layout="contacts">
+          {field("landlordName", "임대인 성함")}
+          {field("landlordPhone", "임대인 전화번호", "tel")}
+          <label className={styles.field}>
+            <span>통신사</span>
+            <input
+              className="input"
+              name="landlordCarrier"
+              list="property-carriers"
+              maxLength={50}
+              defaultValue={initial?.landlordCarrier}
+              placeholder="선택 또는 입력"
+            />
+            <datalist id="property-carriers">
+              {["SKT", "KT", "LG U+", "알뜰폰"].map((carrier) => <option key={carrier} value={carrier} />)}
+            </datalist>
+          </label>
+        </Row>
+        <Row layout="contacts">
+          {field("tenantName", "임차인 성함")}
+          {field("tenantPhone", "임차인 전화번호", "tel")}
+        </Row>
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-3 text-sm">
+          <label className="flex min-h-8 items-center gap-2">
+            <input
+              type="checkbox"
+              name="listedByTenant"
+              checked={tenant}
+              onChange={(event) => setTenant(event.target.checked)}
+            />
+            임차인이 내놓는 매물 · 중도 퇴실
+          </label>
+          <div hidden={!tenant}>
+            <label className={styles.field}>
+              <span>임대차 만기일</span>
+              <input
+                type="date"
+                name="expiryDate"
+                className="input"
+                disabled={!tenant}
+                required={tenant}
+                defaultValue={initial?.expiryDate || ""}
+              />
+            </label>
+          </div>
+        </div>
+        <label className="field">
+          특이사항
+          <textarea
+            className="input h-24 resize-y py-3"
+            name="specialNotes"
+            maxLength={2000}
+            defaultValue={initial?.specialNotes}
+          />
+        </label>
+      </section>
+
+      <section className={styles.section} aria-labelledby="property-advertising">
+        <h3 id="property-advertising" className={styles.heading}><Megaphone size={18} />광고 및 공동중개</h3>
+        <Row layout="full">
+          <div className={styles.field} role="group" aria-labelledby="property-channels">
+            <span id="property-channels">광고 중인 매체</span>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3 py-2 sm:flex sm:flex-wrap sm:gap-x-6">
+              {Object.entries(advertisingChannels).map(([key, label]) => (
+                <label key={key} className="flex items-center gap-2 text-sm text-slate-800">
+                  <input
+                    type="checkbox"
+                    name="advertisingChannels"
+                    value={key}
+                    defaultChecked={initial?.advertisingChannels?.includes(key)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </div>
+        </Row>
+        <div className="grid items-center gap-3 sm:grid-cols-[var(--label-width)_1fr]">
+          <label className="flex items-center gap-2 text-sm font-medium text-slate-600">
+            <input type="checkbox" name="coBrokerage" defaultChecked={initial?.coBrokerage || false} />
+            공동중개 여부
+          </label>
+          <textarea
+            className="input h-20 resize-y py-3"
+            name="coBrokerageNotes"
+            aria-label="공동중개 부동산 이름 및 특이사항"
+            placeholder="부동산 이름 및 특이사항"
+            maxLength={1000}
+            defaultValue={initial?.coBrokerageNotes}
+          />
+        </div>
+        <label className="field mt-2">
+          매물 설명
+          <textarea
+            className="input h-32 resize-y py-3"
+            name="description"
+            maxLength={10000}
+            defaultValue={initial?.description}
+          />
+        </label>
+      </section>
+    </div>
   );
 }

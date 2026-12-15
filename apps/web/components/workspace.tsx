@@ -20,7 +20,6 @@ import {
   Download,
   Check,
   X,
-  TrendingUp,
   CircleCheck,
   MapPin,
   ArrowUpRight,
@@ -48,10 +47,14 @@ import { Sidebar, navigation } from "./sidebar";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent } from "./ui/dialog";
 import { PropertyFields } from "./property-fields";
+import { openPropertyBriefing } from "./property-briefing";
 import { PropertyMap } from "./property-map";
 import { PropertyPhoto, PropertyGallery } from "./property-photo";
 import { PersonalWorkspace } from "./personal-workspace";
-import { ActivityFeed, demoChanges, type Activity } from "./activity-feed";
+import { ActivityFeed } from "./activity-feed";
+import { RentalYieldCalculator } from "./rental-yield-calculator";
+import { BrokerageCalculator } from "./brokerage-calculator";
+import { demoChanges, type Activity } from "@/lib/activity";
 import { initialDemo, uid, type DemoState } from "@/lib/demo";
 import { readDemo, writeDemo } from "@/lib/demo-storage";
 import {
@@ -65,6 +68,8 @@ import {
   directions,
   advertisingChannels,
   bathroomTypes,
+  parkingAvailability,
+  vatTypes,
   parentRegion,
   statuses,
   customerTypes,
@@ -232,7 +237,7 @@ const descriptions: Record<string, string> = {
   matching: "고객의 조건에 꼭 맞는 매물을 더 빠르게 찾아보세요.",
   calendar: "중요한 약속부터 잔금일까지, 놓치지 않고 관리하세요.",
   contracts: "첫 상담부터 잔금까지, 거래의 모든 과정을 기록하세요.",
-  tools: "복잡한 계산은 간단하게, 의사결정은 정확하게.",
+  tools: "대출 조건별 임대 수익률과 거래별 중개보수를 확인하세요.",
   revenue: "중개 성과와 매출의 흐름을 한눈에 확인하세요.",
   office: "함께 일하는 동료와 사무실의 업무를 관리하세요.",
   personal: "내 일정과 담당 계약을 확인하고 월별 정산서를 내려받으세요.",
@@ -288,11 +293,6 @@ export function Workspace({ section }: { section: string }) {
   const [year, setYear] = useState(new Date().getFullYear());
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
-  const [salePrice, setSalePrice] = useState(1500000000);
-  const [deposit, setDeposit] = useState(100000000);
-  const [rent, setRent] = useState(5000000);
-  const [commissionBase, setCommissionBase] = useState(800000000);
-  const [rate, setRate] = useState(0.4);
   const notify = (s: string) => {
     setToast(s);
   };
@@ -504,15 +504,18 @@ export function Workspace({ section }: { section: string }) {
 
           buildingKey: str("buildingKey"),
           detailAddress: str("detailAddress"),
+          vatType: (str("vatType") || null) as Property["vatType"],
           approvalDate: str("approvalDate") || null,
           premium: str("category") === "RETAIL" ? num("premium") : 0,
           parkingSpaces: str("parkingSpaces") ? num("parkingSpaces") : null,
+          parkingAvailable: str("parkingAvailable") === "" ? null : str("parkingAvailable") === "true",
           roomCount: str("roomCount") ? num("roomCount") : null,
           bathroomCount: str("bathroomCount") ? num("bathroomCount") : null,
           bathroomType: (str("bathroomType") || null) as Property["bathroomType"],
           isIllegalBuilding: str("isIllegalBuilding") === "" ? null : str("isIllegalBuilding") === "true",
           buildingUse: str("buildingUse"),
           coBrokerage: raw.coBrokerage === "on",
+          coBrokerageNotes: str("coBrokerageNotes"),
           photos: JSON.parse(str("photos") || "[]") as string[],
           listedByTenant: raw.listedByTenant === "on",
           advertisingChannels: formData
@@ -522,9 +525,9 @@ export function Workspace({ section }: { section: string }) {
             ? { insuranceLimit: num("insuranceLimit") }
             : {}),
           area: num("area"),
-          ...(str("contractArea") ? { contractArea: num("contractArea") } : {}),
-          ...(str("floor") ? { floor: num("floor") } : {}),
-          ...(str("totalFloors") ? { totalFloors: num("totalFloors") } : {}),
+          contractArea: str("contractArea") ? num("contractArea") : null,
+          floor: str("floor") ? num("floor") : null,
+          totalFloors: str("totalFloors") ? num("totalFloors") : null,
           price: num("price"),
           deposit: num("deposit"),
           monthlyRent: num("monthlyRent"),
@@ -532,15 +535,19 @@ export function Workspace({ section }: { section: string }) {
           direction: str("direction"),
           landlordName: str("landlordName"),
           landlordPhone: str("landlordPhone"),
+          landlordCarrier: str("landlordCarrier"),
           tenantName: str("tenantName"),
           tenantPhone: str("tenantPhone"),
           ...(str("expiryDate") ? { expiryDate: str("expiryDate") } : {}),
           commonPassword: str("commonPassword"),
           unitPassword: str("unitPassword"),
+          specialNotes: str("specialNotes"),
           description: str("description"),
         };
         if (!body.address || !body.region)
           throw new Error("주소 검색에서 소재지를 선택해 주세요.");
+        if (body.detailAddress.length > 200)
+          throw new Error("동과 호수를 합쳐 200자 이내로 입력해 주세요.");
         if (body.contractArea != null && body.contractArea < body.area)
           throw new Error("계약 면적은 전용 면적 이상이어야 합니다.");
         const updated = {
@@ -2012,117 +2019,9 @@ export function Workspace({ section }: { section: string }) {
           {section === "personal" && <PersonalWorkspace userId={data.user.id} userName={data.user.name} contracts={data.contracts} schedules={data.schedules} demo={demo} canEdit={canWrite} />}
           {section === "activity" && <ActivityFeed refreshToken={activityRevision} demo={demo} activities={activities} />}
           {section === "tools" && (
-            <div className="grid gap-6 xl:grid-cols-2">
-              <section className="card p-7">
-                <div className="mb-6 flex items-center gap-3">
-                  <span className="rounded-lg bg-emerald-50 p-2.5 text-primary">
-                    <TrendingUp size={22} />
-                  </span>
-                  <div>
-                    <h2 className="section-title">임대 수익률 계산기</h2>
-                    <p className="mt-1 text-xs text-slate-400">
-                      연간 임대 수입 / 실투자금 기준
-                    </p>
-                  </div>
-                </div>
-                <div className="space-y-5">
-                  {[
-                    {
-                      label: "매매가 (원)",
-                      value: salePrice,
-                      set: setSalePrice,
-                    },
-                    { label: "보증금 (원)", value: deposit, set: setDeposit },
-                    { label: "월 임대료 (원)", value: rent, set: setRent },
-                  ].map(({ label, value, set }) => (
-                    <label key={label} className="field">
-                      {label}
-                      <input
-                        className="input"
-                        type="number"
-                        min="0"
-                        value={value}
-                        onChange={(e) => set(Number(e.target.value))}
-                      />
-                      <span className="text-xs text-slate-400">
-                        {money(value)}원
-                      </span>
-                    </label>
-                  ))}
-                </div>
-                <div className="mt-7 rounded-xl bg-emerald-50 p-6">
-                  <p className="text-sm text-primary">예상 연 수익률</p>
-                  <p className="mt-2 text-4xl font-bold text-primary">
-                    {salePrice > deposit
-                      ? (((rent * 12) / (salePrice - deposit)) * 100).toFixed(2)
-                      : "—"}
-                    <span className="ml-1 text-lg">%</span>
-                  </p>
-                  <p className="mt-3 text-xs text-emerald-700/70">
-                    세금, 대출 이자, 관리비, 공실 비용을 제외한 단순
-                    수익률입니다.
-                  </p>
-                </div>
-              </section>
-              <section className="card p-7">
-                <div className="mb-6 flex items-center gap-3">
-                  <span className="rounded-lg bg-blue-50 p-2.5 text-blue-600">
-                    <Wallet size={22} />
-                  </span>
-                  <div>
-                    <h2 className="section-title">중개보수 계산기</h2>
-                    <p className="mt-1 text-xs text-slate-400">
-                      거래 금액과 협의 요율을 직접 입력하세요.
-                    </p>
-                  </div>
-                </div>
-                <div className="space-y-5">
-                  <label className="field">
-                    거래 기준금액 (원)
-                    <input
-                      className="input"
-                      type="number"
-                      min="0"
-                      value={commissionBase}
-                      onChange={(e) =>
-                        setCommissionBase(Number(e.target.value))
-                      }
-                    />
-                    <span className="text-xs text-slate-400">
-                      {money(commissionBase)}원
-                    </span>
-                  </label>
-                  <label className="field">
-                    적용 요율 (%)
-                    <input
-                      className="input"
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="0.01"
-                      value={rate}
-                      onChange={(e) =>
-                        setRate(
-                          Math.min(100, Math.max(0, Number(e.target.value))),
-                        )
-                      }
-                    />
-                  </label>
-                </div>
-                <div className="mt-7 rounded-xl bg-blue-50 p-6">
-                  <p className="text-sm text-blue-700">
-                    예상 중개보수 · 부가세 별도
-                  </p>
-                  <p className="mt-2 text-3xl font-bold text-blue-800">
-                    {Math.round((commissionBase * rate) / 100).toLocaleString()}
-                    <span className="ml-2 text-lg font-normal">원</span>
-                  </p>
-                  <p className="mt-3 text-xs leading-5 text-blue-700/70">
-                    법정 상한요율을 자동 적용하지 않습니다. 거래 유형과 지역에
-                    따른 적용 요율 및 한도액을 확인해 입력하세요.
-                  </p>
-                </div>
-              </section>
+            <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+              <RentalYieldCalculator />
+              <BrokerageCalculator />
             </div>
           )}
           {section === "revenue" && representativeVerified && (
@@ -2384,6 +2283,7 @@ export function Workspace({ section }: { section: string }) {
         }}
       >
         <DialogContent
+          wide={modal === "property"}
           title={
             (
               {
@@ -2404,14 +2304,14 @@ export function Workspace({ section }: { section: string }) {
             modal === "login"
               ? "서버에 연결해 실제 사무실 데이터를 관리하세요."
               : modal === "property"
-                ? "가격은 원, 면적은 m² 단위로 입력합니다."
+                ? "금액은 원 단위로 입력하세요. m²와 평은 자동 환산됩니다."
                 : "필요한 정보를 입력하고 저장해 주세요."
           }
         >
           {error && (
             <p
               role="alert"
-              className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600"
+              className={cn("rounded-lg bg-red-50 p-3 text-sm text-red-600", modal === "property" ? "mx-4 mt-3 sm:mx-8" : "mb-4")}
             >
               {error}
             </p>
@@ -2438,7 +2338,7 @@ export function Workspace({ section }: { section: string }) {
               <Button onClick={() => setModal(null)}>시작하기</Button>
             </div>
           ) : (
-            <form onSubmit={submit} className="space-y-5">
+            <form onSubmit={submit} className={modal === "property" ? "flex min-h-0 flex-col" : "space-y-5"}>
               {modal === "property" && (
                 <PropertyFields
                   initial={editingProperty}
@@ -2681,7 +2581,10 @@ export function Workspace({ section }: { section: string }) {
               {modal === "task" && (
                 <Field name="title" label="할 일" required />
               )}
-              <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-5">
+              <div className={cn(
+                "flex items-center justify-end gap-2 border-t",
+                modal === "property" ? "shrink-0 border-slate-200 px-4 py-3 sm:px-8 sm:py-4" : "border-slate-100 pt-5",
+              )}>
                 <Button
                   type="button"
                   variant="outline"
@@ -2790,6 +2693,7 @@ export function Workspace({ section }: { section: string }) {
                   ["담당자", selectedProperty.assignee?.name || data.users.find((u) => u.id === selectedProperty.assigneeId)?.name || "미확인"],
                   ["사용승인일", selectedProperty.approvalDate || "미등록"],
                   ["건축물 용도", selectedProperty.buildingUse || "미등록"],
+                  ["주차", parkingAvailability(selectedProperty) == null ? "미확인" : parkingAvailability(selectedProperty) ? "가능" : "불가"],
                   ["주차 대수", selectedProperty.parkingSpaces == null ? "미등록" : `${selectedProperty.parkingSpaces}대`],
                   ["방 개수", selectedProperty.roomCount == null ? "미등록" : `${selectedProperty.roomCount}개`],
                   ["화장실 개수", selectedProperty.bathroomCount == null ? "미등록" : `${selectedProperty.bathroomCount}개`],
@@ -2797,6 +2701,7 @@ export function Workspace({ section }: { section: string }) {
                   ["위반건축물 여부", selectedProperty.isIllegalBuilding == null ? "미확인" : selectedProperty.isIllegalBuilding ? "위반건축물" : "해당 없음"],
                   ...(selectedProperty.category === "RETAIL" ? [["권리금", money(selectedProperty.premium)]] : []),
                   ["공동중개", selectedProperty.coBrokerage ? "공동중개 매물" : "일반 매물"],
+                  ["부가세 여부", selectedProperty.vatType ? vatTypes[selectedProperty.vatType] : "미확인"],
                   ["월 관리비", money(selectedProperty.managementFee)],
                   [
                     "방향",
@@ -2804,7 +2709,7 @@ export function Workspace({ section }: { section: string }) {
                   ],
                   [
                     "임대인",
-                    `${selectedProperty.landlordName || "—"} ${selectedProperty.landlordPhone || ""}`,
+                    [selectedProperty.landlordName || "—", selectedProperty.landlordPhone, selectedProperty.landlordCarrier].filter(Boolean).join(" "),
                   ],
                   [
                     "임차인",
@@ -2829,13 +2734,25 @@ export function Workspace({ section }: { section: string }) {
                       .join(", ") || "없음",
                   ],
                 ].map(([label, value]) => (
-                  <div key={label}>
+                  <div key={label} className="min-w-0 break-words">
                     <dt className="text-slate-500">{label}</dt>
                     <dd className="mt-1 whitespace-pre-wrap font-medium">
                       {value}
                     </dd>
                   </div>
                 ))}
+                {selectedProperty.specialNotes && (
+                  <div className="col-span-2 min-w-0">
+                    <dt className="text-slate-500">특이사항</dt>
+                    <dd className="mt-1 whitespace-pre-wrap break-words font-medium">{selectedProperty.specialNotes}</dd>
+                  </div>
+                )}
+                {selectedProperty.coBrokerageNotes && (
+                  <div className="col-span-2 min-w-0">
+                    <dt className="text-slate-500">공동중개 부동산 이름 및 특이사항</dt>
+                    <dd className="mt-1 whitespace-pre-wrap break-words font-medium">{selectedProperty.coBrokerageNotes}</dd>
+                  </div>
+                )}
               </dl>
               <div className="mb-5 flex flex-wrap gap-2">
                 <Button variant="outline" disabled={busy} onClick={() => void run(() => toggleFavorite(selectedProperty))}>
@@ -2845,62 +2762,8 @@ export function Workspace({ section }: { section: string }) {
                 <Button
                   variant="outline"
                   onClick={() => {
-                    const popup = window.open("", "_blank");
-                    if (!popup) {
+                    if (!openPropertyBriefing(selectedProperty, data.user.office?.name))
                       notify("브리핑 자료를 열려면 팝업을 허용해 주세요.");
-                      return;
-                    }
-                    const escape = (value: unknown) =>
-                      String(value ?? "").replace(
-                        /[&<>"']/g,
-                        (c) =>
-                          ({
-                            "&": "&amp;",
-                            "<": "&lt;",
-                            ">": "&gt;",
-                            '"': "&quot;",
-                            "'": "&#39;",
-                          })[c]!,
-                      );
-                    const p = selectedProperty;
-                    popup.document.write(
-                      `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${escape(p.title)} · 매물 브리핑</title><style>body{font-family:sans-serif;max-width:800px;margin:60px auto;padding:24px;color:#163c40}h1{border-bottom:3px solid #0d9488;padding-bottom:24px}td{padding:12px;border-bottom:1px solid #ddd}table{width:100%}p{white-space:pre-wrap}@media print{button{display:none}}</style></head><body><h1>${escape(p.title)}</h1><p>${escape(data.user.office?.name)}</p><table>${[
-                        ["소재지", p.address + " " + (p.detailAddress || "")],
-                        ["매물 유형", categories[p.category]],
-                        ["거래 유형", dealTypes[p.dealType]],
-                        ["가격", price(p)],
-                        [
-                          "전용면적",
-                          p.area +
-                            " m² (" +
-                            (Number(p.area) * 0.3025).toFixed(1) +
-                            "평)",
-                        ],
-                        [
-                          "계약면적",
-                          p.contractArea
-                            ? p.contractArea +
-                              " m² (" +
-                              (Number(p.contractArea) * 0.3025).toFixed(1) +
-                              "평)"
-                            : "미등록",
-                        ],
-                        ["방향", directions[p.direction || ""] || "미확인"],
-                        ["월 관리비", money(p.managementFee)],
-                        ["방 개수", p.roomCount == null ? "미등록" : `${p.roomCount}개`],
-                        ["화장실 개수", p.bathroomCount == null ? "미등록" : `${p.bathroomCount}개`],
-                        ["화장실 남녀 구분", bathroomTypes[p.bathroomType || ""] || "미확인"],
-                        ["위반건축물 여부", p.isIllegalBuilding == null ? "미확인" : p.isIllegalBuilding ? "위반건축물" : "해당 없음"],
-                      ]
-                        .map(
-                          ([label, value]) =>
-                            `<tr><td>${escape(label)}</td><td>${escape(value)}</td></tr>`,
-                        )
-                        .join(
-                          "",
-                        )}</table><p>${escape(p.description)}</p><button onclick="window.print()">인쇄 · PDF 저장</button></body></html>`,
-                    );
-                    popup.document.close();
                   }}
                 >
                   <FileText size={15} />
@@ -3060,23 +2923,6 @@ export function Workspace({ section }: { section: string }) {
                 />
               )}
               <ActivityFeed refreshToken={activityRevision} demo={demo} activities={activities} entityType="customer" entityId={selectedCustomer.id} />
-              <h3 className="mt-6 font-semibold">상담 이력</h3>
-              <div className="mt-4 max-h-60 space-y-3 overflow-y-auto">
-                {selectedCustomer.notes.map((n) => (
-                  <div key={n.id} className="rounded-lg bg-slate-50 p-4">
-                    <p className="whitespace-pre-wrap text-sm">{n.content}</p>
-                    <p className="mt-2 text-xs text-slate-400">
-                      {n.authorName} ·{" "}
-                      {new Date(n.createdAt).toLocaleDateString("ko-KR")}
-                    </p>
-                  </div>
-                ))}
-                {!selectedCustomer.notes.length && (
-                  <p className="text-sm text-slate-400">
-                    아직 상담 이력이 없습니다.
-                  </p>
-                )}
-              </div>
               {canWrite && (
                 <form
                   className="mt-5"
@@ -3104,10 +2950,6 @@ export function Workspace({ section }: { section: string }) {
                           ),
                         }),
                       );
-                      setSelectedCustomer({
-                        ...selectedCustomer,
-                        notes: [note, ...selectedCustomer.notes],
-                      });
                       form.reset();
                     });
                   }}

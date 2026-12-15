@@ -6,10 +6,12 @@ export function MoneyInput({
   name,
   defaultValue,
   required = false,
+  onValueChange,
 }: {
   name: string;
   defaultValue?: string | number;
   required?: boolean;
+  onValueChange?: (digits: string) => void;
 }) {
   const [value, setValue] = useState(() => formatMoneyInput(String(defaultValue ?? "")));
   const inputRef = useRef<HTMLInputElement>(null);
@@ -45,6 +47,7 @@ export function MoneyInput({
           input.setCustomValidity(moneyInputError(next));
           caret.current = position;
           setValue(next);
+          onValueChange?.(moneyDigits(next));
           // Removing only a comma can leave state unchanged; restore the display and caret too.
           if (next === value) {
             input.value = next;

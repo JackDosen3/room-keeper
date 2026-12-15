@@ -50,6 +50,8 @@ test("all five deal types persist while legacy generic rental is rejected", () =
 });
 test("optional area is not coerced to zero and expiry must be a valid date", () => {
   assert.equal(parse(PropertyDto, property).contractArea, undefined);
+  for (const field of ["contractArea", "floor", "totalFloors"] as const)
+    assert.equal(parse(PropertyDto, { ...property, [field]: null })[field], null);
   assert.throws(() => parse(PropertyDto, { ...property, contractArea: 0 }));
   assert.throws(() =>
     parse(PropertyDto, { ...property, expiryDate: "2027-02-30" }),
@@ -107,4 +109,32 @@ test("bathroom classification and building violation remain explicitly selected 
     assert.throws(() => parse(PropertyDto, { ...property, isIllegalBuilding }));
   // Retail properties can have rooms and bathrooms as well as houses.
   assert.equal(parse(PropertyDto, { ...property, category: "RETAIL", roomCount: 1 }).roomCount, 1);
+});
+
+test("property VAT and parking preserve explicit, unknown and omitted values", () => {
+  const original = parse(PropertyDto, property);
+  assert.equal(original.vatType, undefined);
+  assert.equal(original.parkingAvailable, undefined);
+  for (const vatType of ["INCLUDED", "SEPARATE", "NONE", null])
+    assert.equal(parse(PropertyDto, { ...property, vatType }).vatType, vatType);
+  for (const parkingAvailable of [true, false, null])
+    assert.equal(parse(PropertyDto, { ...property, parkingAvailable }).parkingAvailable, parkingAvailable);
+  for (const vatType of ["", "UNKNOWN", true, 0])
+    assert.throws(() => parse(PropertyDto, { ...property, vatType }));
+  for (const parkingAvailable of [1, 0, "true", "false"])
+    assert.throws(() => parse(PropertyDto, { ...property, parkingAvailable }));
+});
+
+test("carrier and private property notes are bounded strings that can be cleared", () => {
+  for (const [field, limit] of [
+    ["landlordCarrier", 50],
+    ["specialNotes", 2000],
+    ["coBrokerageNotes", 1000],
+  ] as const) {
+    assert.equal(parse(PropertyDto, property)[field], undefined);
+    for (const value of ["", "가".repeat(limit)])
+      assert.equal(parse(PropertyDto, { ...property, [field]: value })[field], value);
+    for (const value of [null, 123, ["내용"], "가".repeat(limit + 1)])
+      assert.throws(() => parse(PropertyDto, { ...property, [field]: value }));
+  }
 });

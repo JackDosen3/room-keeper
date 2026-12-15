@@ -103,6 +103,7 @@ model Property {
   direction String @default("")
   landlordName String @default("")
   landlordPhone String @default("")
+  landlordCarrier String @default("") @db.VarChar(50)
   tenantName String @default("")
   tenantPhone String @default("")
   listedByTenant Boolean @default(false)
@@ -118,9 +119,12 @@ model Property {
   price Decimal @default(0) @db.Decimal(18,0)
   deposit Decimal @default(0) @db.Decimal(18,0)
   monthlyRent Decimal @default(0) @db.Decimal(18,0)
+  vatType String?
+  specialNotes String @default("") @db.VarChar(2000)
   description String @default("")
   approvalDate String?
   premium Decimal @default(0) @db.Decimal(18,0)
+  parkingAvailable Boolean?
   parkingSpaces Int?
   roomCount Int?
   bathroomCount Int?
@@ -128,6 +132,7 @@ model Property {
   isIllegalBuilding Boolean?
   buildingUse String @default("")
   coBrokerage Boolean @default(false)
+  coBrokerageNotes String @default("") @db.VarChar(1000)
   photos String[] @default([])
   createdByName String @default("")
   favorites PropertyFavorite[]

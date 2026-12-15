@@ -106,26 +106,33 @@ components:
         latitude: { type: number, minimum: -90, maximum: 90 }
         longitude: { type: number, minimum: -180, maximum: 180 }
         area: { type: number, minimum: 0.01, maximum: 9999999999 }
-        floor: { type: integer, minimum: -20, maximum: 200 }
-        totalFloors: { type: integer, minimum: 1, maximum: 200 }
+        floor: { type: integer, minimum: -20, maximum: 200, nullable: true }
+        totalFloors: { type: integer, minimum: 1, maximum: 200, nullable: true }
         price: { type: number, minimum: 0, maximum: 9007199254740991 }
         deposit: { type: number, minimum: 0, maximum: 9007199254740991 }
         monthlyRent: { type: number, minimum: 0, maximum: 9007199254740991 }
-        contractArea: { type: number, minimum: 0.01 }
+        vatType: { type: string, nullable: true, enum: [INCLUDED, SEPARATE, NONE, null] }
+        contractArea: { type: number, minimum: 0.01, maximum: 9999999999, nullable: true }
         managementFee: { type: integer, minimum: 0 }
+        parkingAvailable: { type: boolean, nullable: true }
+        parkingSpaces: { type: integer, minimum: 0, maximum: 100000, nullable: true }
         direction: { type: string, enum: ['', SOUTH, NORTH, EAST, WEST, SOUTHEAST, SOUTHWEST, NORTHEAST, NORTHWEST] }
         landlordName: { type: string, maxLength: 100 }
         landlordPhone: { type: string, maxLength: 30 }
+        landlordCarrier: { type: string, maxLength: 50 }
         tenantName: { type: string, maxLength: 100 }
         tenantPhone: { type: string, maxLength: 30 }
         listedByTenant: { type: boolean }
         expiryDate: { type: string, format: date }
         buildingKey: { type: string, maxLength: 100 }
-        detailAddress: { type: string, maxLength: 200 }
+        detailAddress: { type: string, maxLength: 200, example: '101동 1203호' }
         commonPassword: { type: string, maxLength: 100 }
         unitPassword: { type: string, maxLength: 100 }
         insuranceLimit: { type: integer, minimum: 0 }
         advertisingChannels: { type: array, items: { type: string, enum: [NAVER, ZIGBANG, DABANG, OTHER] } }
+        specialNotes: { type: string, maxLength: 2000 }
+        coBrokerage: { type: boolean }
+        coBrokerageNotes: { type: string, maxLength: 1000 }
         description: { type: string, maxLength: 10000 }
         assigneeId: { type: string, format: uuid }
     Property:
@@ -140,15 +147,24 @@ components:
         dealType: { type: string, enum: [SALE, JEONSE, MONTHLY, SHORT_TERM, YEARLY] }
         status: { type: string, enum: [VACANT, NEGOTIATING, COMPLETED] }
         address: { type: string }
+        detailAddress: { type: string, example: '101동 1203호' }
         region: { type: string }
         latitude: { type: string, nullable: true, example: '37.500700' }
         longitude: { type: string, nullable: true, example: '127.036500' }
         area: { type: string, example: '132.00' }
+        contractArea: { type: string, nullable: true }
         floor: { type: integer, nullable: true }
         totalFloors: { type: integer, nullable: true }
         price: { type: string, example: '0' }
         deposit: { type: string, example: '100000000' }
         monthlyRent: { type: string, example: '4500000' }
+        vatType: { type: string, nullable: true, enum: [INCLUDED, SEPARATE, NONE, null] }
+        parkingAvailable: { type: boolean, nullable: true }
+        parkingSpaces: { type: integer, nullable: true }
+        landlordCarrier: { type: string }
+        specialNotes: { type: string }
+        coBrokerage: { type: boolean }
+        coBrokerageNotes: { type: string }
         description: { type: string }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }

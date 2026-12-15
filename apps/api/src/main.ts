@@ -237,18 +237,18 @@ class Errors implements ExceptionFilter {
 @Controller("api")
 class ApiController {
   @Get("health") async health() {
+    const requiredMigrations = [
+      "202612150001_requested_workflow",
+      "202612150002_property_facilities",
+      "202612150003_property_listing_details",
+    ];
     const applied = await db.$queryRaw<{ migration_name: string }[]>`
       SELECT migration_name FROM "_prisma_migrations"
-      WHERE migration_name IN (
-        '202612150001_requested_workflow',
-        '202612150002_property_facilities'
-      ) AND finished_at IS NOT NULL AND rolled_back_at IS NULL
+      WHERE migration_name IN (${Prisma.join(requiredMigrations)})
+        AND finished_at IS NOT NULL AND rolled_back_at IS NULL
     `;
     const names = new Set(applied.map((row) => row.migration_name));
-    if (
-      !names.has("202612150001_requested_workflow") ||
-      !names.has("202612150002_property_facilities")
-    )
+    if (requiredMigrations.some((name) => !names.has(name)))
       throw new ServiceUnavailableException("DB 마이그레이션 적용이 필요합니다.");
     return { status: "ok", migrations: "applied" };
   }

@@ -1,5 +1,5 @@
 import type { DemoState } from "./demo";
-import type { Activity } from "@/components/activity-feed";
+import type { Activity } from "./activity";
 
 type DemoCache = { data: DemoState; activities: Activity[] };
 function database(): Promise<IDBDatabase> {
